@@ -86,12 +86,22 @@ function ProductionTable({ plan, onToggleSloop }) {
                 </td>
                 <td className="wrap">{listRates(node.outputs)}</td>
                 <td className="wrap">{listRates(node.inputs)}</td>
-                <td className="num">{formatNumber(node.powerMw)} MW</td>
+                <td className="num">
+                  {node.generator ? (
+                    <span className="power-ok">+{formatNumber(node.generatedMw)} MW</span>
+                  ) : (
+                    `${formatNumber(node.powerMw)} MW`
+                  )}
+                </td>
                 <td>
-                  <label className="sloop-toggle" title={`Fill all ${node.sloopSlots} slot(s): 2× output, 4× power`}>
-                    <input type="checkbox" checked={node.amplified} onChange={() => onToggleSloop(node.recipeId)} />
-                    {node.amplified ? `${node.sloops} used` : "Amplify"}
-                  </label>
+                  {node.sloopSlots > 0 ? (
+                    <label className="sloop-toggle" title={`Fill all ${node.sloopSlots} slot(s): 2× output, 4× power`}>
+                      <input type="checkbox" checked={node.amplified} onChange={() => onToggleSloop(node.recipeId)} />
+                      {node.amplified ? `${node.sloops} used` : "Amplify"}
+                    </label>
+                  ) : (
+                    <span className="muted" title="This building has no Somersloop slots">—</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -187,14 +197,24 @@ function ResourcesTable({ plan }) {
                   </td>
                 )}
                 <td>
-                  <Named id={input.extractorId}>{input.extractorName}</Named>
+                  {input.extractorId === "collected" ? (
+                    <span className="muted">Collected · {input.extractorName}</span>
+                  ) : (
+                    <Named id={input.extractorId}>{input.extractorName}</Named>
+                  )}
                 </td>
                 <td className="num">
-                  <strong>{input.built}</strong>
-                  <span className="muted"> ({formatNumber(input.machineCount)})</span>
+                  {input.extractorId === "collected" ? (
+                    <span className="muted">—</span>
+                  ) : (
+                    <>
+                      <strong>{input.built}</strong>
+                      <span className="muted"> ({formatNumber(input.machineCount)})</span>
+                    </>
+                  )}
                 </td>
                 <td className="num">
-                  <Clock value={input.clock} />
+                  {input.extractorId === "collected" ? <span className="muted">—</span> : <Clock value={input.clock} />}
                 </td>
                 <td className="num">{formatNumber(input.powerMw)} MW</td>
               </tr>
@@ -204,7 +224,8 @@ function ResourcesTable({ plan }) {
       </div>
       <p className="muted">
         Counts assume one extractor per node at the selected purity. Water Extractors can go on any
-        water and ignore purity.
+        water and ignore purity. Nitrogen also needs a Resource Well Pressurizer (150 MW) on each
+        well, which isn&apos;t included here.
       </p>
     </>
   );
@@ -266,9 +287,17 @@ export default function PlanResults({ plan, onToggleSloop }) {
         <div>
           <span className="label">Total Power</span>
           <strong>{formatNumber(plan.totalPowerMw, 1)} MW</strong>
-          <span className="muted">
-            {formatNumber(plan.factoryPowerMw, 1)} factory + {formatNumber(plan.extractionPowerMw, 1)} extraction
-          </span>
+          {plan.generators.length > 0 ? (
+            <span className="muted named power-ok">
+              <Icon id={plan.generators[0].buildingId} size={16} />
+              {formatNumber(plan.generatedMw, 1)} MW from{" "}
+              {plan.generators.map((g) => `${g.built}× ${g.buildingName}`).join(", ")}
+            </span>
+          ) : (
+            <span className="muted">
+              {formatNumber(plan.factoryPowerMw, 1)} factory + {formatNumber(plan.extractionPowerMw, 1)} extraction
+            </span>
+          )}
         </div>
         <div>
           <span className="label">Buildings</span>

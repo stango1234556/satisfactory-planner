@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { beltTiers, categories, FOUNDATION, layoutBuildings, pipeTiers } from "./layoutData";
+import { beltTiers, categories, FOUNDATION, layoutBuildings, MAX_FLOOR, pipeTiers } from "./layoutData";
 import {
   bounds,
   floorOf,
@@ -7,6 +7,9 @@ import {
   footprint,
   intersects,
   isLine,
+  isOverloaded,
+  LIFT_SIZE,
+  onFloor,
   LABEL_SIZE,
   newId,
   pointKey,
@@ -184,13 +187,26 @@ function BuildingShape({ item, ghost = false, inert = false, connected }) {
 }
 
 // A conveyor belt (solid) or pipe (hollow tube look).
-function Line({ points, kind = "belt", tier, id, draft = false, inert = false }) {
+// `overloaded`: meant to carry more than its tier allows (red warning halo).
+function Line({ points, kind = "belt", tier, id, draft = false, inert = false, overloaded = false }) {
   const { color } = tierInfo(kind, tier);
   const d = points.map((p) => p.join(",")).join(" ");
   const pipe = kind === "pipe";
   return (
     <g data-id={inert ? undefined : id} className={draft ? "lp-ghost" : inert ? undefined : "lp-item"}>
       {!inert && <polyline points={d} fill="none" stroke="transparent" strokeWidth={BELT_WIDTH * 2.5} />}
+      {overloaded && (
+        <polyline
+          className="lp-overload"
+          points={d}
+          fill="none"
+          stroke="#ef4444"
+          strokeWidth={BELT_WIDTH * 2.4}
+          strokeLinejoin="round"
+          strokeDasharray="1.2 0.8"
+          opacity={0.75}
+        />
+      )}
       <polyline
         points={d}
         fill="none"
@@ -207,12 +223,41 @@ function Line({ points, kind = "belt", tier, id, draft = false, inert = false })
   );
 }
 
+// Conveyor lift between two floors: ▲ on its bottom floor, ▼ on its top floor.
+function Lift({ item, floor, inert = false, connected }) {
+  const up = floorOf(item) === floor;
+  const half = LIFT_SIZE / 2;
+  const linked = connected?.has(pointKey([item.x, item.y]));
+  return (
+    <g data-id={inert ? undefined : item.id} className={inert ? undefined : "lp-item"}>
+      <rect
+        x={item.x - half}
+        y={item.y - half}
+        width={LIFT_SIZE}
+        height={LIFT_SIZE}
+        rx={0.3}
+        fill={linked ? "#38bdf8" : "#0f172a"}
+        stroke="#38bdf8"
+        strokeWidth={0.2}
+      />
+      <path
+        d={up ? `M ${item.x - 0.6} ${item.y + 0.35} L ${item.x} ${item.y - 0.5} L ${item.x + 0.6} ${item.y + 0.35} Z` : `M ${item.x - 0.6} ${item.y - 0.35} L ${item.x} ${item.y + 0.5} L ${item.x + 0.6} ${item.y - 0.35} Z`}
+        fill={linked ? "#0f172a" : "#38bdf8"}
+      />
+      <text x={item.x + half + 0.3} y={item.y + 0.4} fontSize={1.1} className="lp-text lift-text">
+        {up ? `to floor ${item.toFloor + 1}` : `from floor ${floorOf(item) + 1}`}
+      </text>
+    </g>
+  );
+}
+
 // Memoized so cursor movement (ghost preview) doesn't re-render every item.
-const ItemsLayer = memo(function ItemsLayer({ items, selectedIds, inert = false }) {
+const ItemsLayer = memo(function ItemsLayer({ items, selectedIds, floor, inert = false }) {
   const foundations = items.filter((it) => it.kind === "building" && it.type === "foundation");
   const others = items.filter((it) => it.kind === "building" && it.type !== "foundation");
   const lines = items.filter(isLine);
   const labels = items.filter((it) => it.kind === "label");
+  const lifts = items.filter((it) => it.kind === "lift");
   const selected = inert ? [] : items.filter((it) => selectedIds.has(it.id));
 
   // A port counts as connected when a belt or pipe starts or ends on it.
@@ -231,7 +276,18 @@ const ItemsLayer = memo(function ItemsLayer({ items, selectedIds, inert = false 
         <BuildingShape key={item.id} item={item} inert={inert} connected={connected} />
       ))}
       {lines.map((item) => (
-        <Line key={item.id} id={item.id} kind={item.kind} points={item.points} tier={item.tier} inert={inert} />
+        <Line
+          key={item.id}
+          id={item.id}
+          kind={item.kind}
+          points={item.points}
+          tier={item.tier}
+          inert={inert}
+          overloaded={isOverloaded(item)}
+        />
+      ))}
+      {lifts.map((item) => (
+        <Lift key={item.id} item={item} floor={floor} inert={inert} connected={connected} />
       ))}
       {labels.map((item) => (
         <text
@@ -302,8 +358,9 @@ export default function LayoutCanvas({
   const viewRef = useRef(view);
   viewRef.current = view;
 
-  const floorItems = items.filter((it) => floorOf(it) === floor);
-  const belowItems = floor > 0 ? items.filter((it) => floorOf(it) === floor - 1) : [];
+  const floorItems = items.filter((it) => onFloor(it, floor));
+  // Faded guide: the floor below (lifts reaching up to this floor already show).
+  const belowItems = floor > 0 ? items.filter((it) => floorOf(it) === floor - 1 && it.kind !== "lift") : [];
 
   // Track container size for the grid and fit-to-view.
   useLayoutEffect(() => {
@@ -362,8 +419,8 @@ export default function LayoutCanvas({
   useEffect(() => {
     if (!fitRequest) return;
     const all = itemsRef.current;
-    const onFloor = all.filter((it) => floorOf(it) === floorRef.current);
-    const box = unionBounds(onFloor.length ? onFloor : all);
+    const visible = all.filter((it) => onFloor(it, floorRef.current));
+    const box = unionBounds(visible.length ? visible : all);
     if (!box) {
       setView({ x: -8, y: -8, scale: 10 });
       return;
@@ -455,7 +512,7 @@ export default function LayoutCanvas({
     let best = null;
     let bestDistance = reach;
     floorItems.forEach((it) => {
-      if (it.kind !== "building") return;
+      if (it.kind !== "building" && it.kind !== "lift") return;
       portsOf(it).forEach((port) => {
         // Belts connect to belt ports, pipes to pipe ports (drawn as diamonds).
         if (port.kind !== tool) return;
@@ -508,6 +565,23 @@ export default function LayoutCanvas({
     if (placeType) {
       const ghost = ghostFor(world);
       history.commit([...items, { ...ghost, id: newId(), label: "", floor }]);
+      return;
+    }
+
+    if (tool === "lift") {
+      // A lift from this floor up to the next; belts snap onto it on both.
+      if (floor >= MAX_FLOOR) return;
+      const lift = {
+        id: newId(),
+        kind: "lift",
+        x: snapTo(world[0], 1),
+        y: snapTo(world[1], 1),
+        floor,
+        toFloor: floor + 1,
+      };
+      history.commit([...items, lift]);
+      setSelectedIds(new Set([lift.id]));
+      setTool("select");
       return;
     }
 
@@ -697,11 +771,11 @@ export default function LayoutCanvas({
 
           {belowItems.length > 0 && (
             <g className="lp-below">
-              <ItemsLayer items={belowItems} selectedIds={selectedIds} inert />
+              <ItemsLayer items={belowItems} selectedIds={selectedIds} floor={floor - 1} inert />
             </g>
           )}
 
-          <ItemsLayer items={floorItems} selectedIds={selectedIds} />
+          <ItemsLayer items={floorItems} selectedIds={selectedIds} floor={floor} />
 
           {ghost && <BuildingShape item={ghost} ghost />}
           {draftPreview?.length > 1 && <Line points={draftPreview} kind={draftKind} tier={draftTier} draft />}

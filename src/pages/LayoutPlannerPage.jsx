@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Icon from "../components/Icon";
+import SavedLibrary from "../components/SavedLibrary";
+import { items as gameItems } from "../data/gameData";
 import LayoutCanvas from "../layout/LayoutCanvas";
 import { useHistory } from "../layout/useHistory";
 import {
@@ -18,7 +20,10 @@ import {
   floorOf,
   followBuildings,
   isLine,
+  isOverloaded,
+  lineCapacity,
   newId,
+  onFloor,
   rotateGroup,
   snapTo,
   translate,
@@ -34,6 +39,7 @@ const TOOLS = [
   { id: "belt", label: "Belt", key: "B" },
   { id: "pipe", label: "Pipe", key: "P" },
   { id: "label", label: "Label", key: "T" },
+  { id: "lift", label: "Lift", key: "L" },
 ];
 
 const SHORTCUTS = [
@@ -44,6 +50,7 @@ const SHORTCUTS = [
   ["Space+drag / right-drag", "Pan · scroll to zoom"],
   ["B / P, then click", "Draw belt / pipe · snaps to ports · double-click or Enter to finish"],
   ["Move a building", "Attached belts and pipes follow"],
+  ["L, then click", "Conveyor lift up to the next floor"],
   ["PgUp / PgDn", "Move selection up / down a floor"],
   ["[ / ]", "View floor below / above"],
   ["Ctrl+C / V / D", "Copy / paste at cursor / duplicate"],
@@ -64,6 +71,7 @@ function isValidItem(item) {
       item.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
     );
   }
+  if (item.kind === "lift") return Number.isFinite(item.x) && Number.isFinite(item.y);
   return item.kind === "label";
 }
 
@@ -72,7 +80,13 @@ function cleanItems(list) {
   if (!Array.isArray(list)) return [];
   return list.filter(isValidItem).map((item) => {
     const floor = Math.round(Number(item.floor) || 0);
-    return { ...item, floor: Math.min(MAX_FLOOR, Math.max(0, floor)) };
+    const clamped = Math.min(MAX_FLOOR, Math.max(0, floor));
+    if (item.kind === "lift") {
+      // A lift always links a floor to a different one.
+      const bottom = Math.min(clamped, MAX_FLOOR - 1);
+      return { ...item, floor: bottom, toFloor: bottom + 1 };
+    }
+    return { ...item, floor: clamped };
   });
 }
 
@@ -123,12 +137,26 @@ export default function LayoutPlannerPage() {
   // later visit doesn't import them again; the result is already saved.
   const consumedRef = useRef(false);
   useEffect(() => {
-    if (consumedRef.current) return;
-    consumedRef.current = true;
-    if (location.state?.importPlan || location.hash) {
+    if (!consumedRef.current) {
+      consumedRef.current = true;
+      if (location.state?.importPlan || location.hash) {
+        navigate(location.pathname, { replace: true, state: null });
+      }
+      return;
+    }
+    // A share link pasted into this tab while already on the page only
+    // changes the #hash (no reload), so load it here.
+    if (location.hash.startsWith("#layout=")) {
+      const shared = cleanItems(decodeState(location.hash.slice(8))?.items);
+      if (shared.length) {
+        history.commit(shared);
+        setSelectedIds(new Set());
+        setFloorState(0);
+        setFitRequest((n) => n + 1);
+      }
       navigate(location.pathname, { replace: true, state: null });
     }
-  }, [location, navigate]);
+  }, [location, navigate, history]);
 
   useEffect(() => writeSaved(STORAGE_KEY, { items }), [items]);
 
@@ -189,7 +217,15 @@ export default function LayoutPlannerPage() {
     if (!selectedItems.length) return;
     const target = floor + delta;
     if (target < 0 || target > MAX_FLOOR) return;
-    replaceItems(selectedItems.map((it) => ({ ...it, floor: target })));
+    // Lifts keep spanning two floors, so they can't go past the top one.
+    if (delta > 0 && selectedItems.some((it) => it.kind === "lift" && it.toFloor + delta > MAX_FLOOR)) return;
+    replaceItems(
+      selectedItems.map((it) =>
+        it.kind === "lift"
+          ? { ...it, floor: floorOf(it) + delta, toFloor: it.toFloor + delta }
+          : { ...it, floor: target }
+      )
+    );
     setFloorState(target);
     flash(`Moved ${selectedItems.length} item${selectedItems.length === 1 ? "" : "s"} to floor ${target + 1}`);
   };
@@ -202,7 +238,15 @@ export default function LayoutPlannerPage() {
 
   const pasteItems = (source, offset) => {
     if (!source.length) return;
-    const copies = source.map((it) => ({ ...translate(it, offset[0], offset[1]), id: newId(), floor }));
+    const copies = source
+      .filter((it) => it.kind !== "lift" || floor < MAX_FLOOR)
+      .map((it) => ({
+        ...translate(it, offset[0], offset[1]),
+        id: newId(),
+        floor,
+        ...(it.kind === "lift" ? { toFloor: floor + 1 } : {}),
+      }));
+    if (!copies.length) return;
     history.commit([...items, ...copies]);
     setSelectedIds(new Set(copies.map((it) => it.id)));
   };
@@ -268,7 +312,7 @@ export default function LayoutPlannerPage() {
       c: ctrl && (() => (clipboardRef.current = selectedItems)),
       v: ctrl ? paste : () => setTool("select"),
       d: ctrl && duplicate,
-      a: ctrl && (() => setSelectedIds(new Set(items.filter((it) => floorOf(it) === floor).map((it) => it.id)))),
+      a: ctrl && (() => setSelectedIds(new Set(items.filter((it) => onFloor(it, floor)).map((it) => it.id)))),
       pageup: () => moveSelectionToFloor(1),
       pagedown: () => moveSelectionToFloor(-1),
       "[": !ctrl && (() => setFloor(floor - 1)),
@@ -277,6 +321,7 @@ export default function LayoutPlannerPage() {
       b: !ctrl && (() => setTool("belt")),
       p: !ctrl && (() => setTool("pipe")),
       t: !ctrl && (() => setTool("label")),
+      l: !ctrl && (() => setTool("lift")),
       r: !ctrl && rotateSelected,
       f: !ctrl && (() => setFitRequest((n) => n + 1)),
       delete: deleteSelected,
@@ -329,6 +374,9 @@ export default function LayoutPlannerPage() {
   const single = selectedItems.length === 1 ? selectedItems[0] : null;
   const selectedBelts = selectedItems.filter((it) => it.kind === "belt");
   const selectedPipes = selectedItems.filter((it) => it.kind === "pipe");
+  const liftCount = items.filter((it) => it.kind === "lift").length;
+  // Belts/pipes on this floor carrying more than their tier allows.
+  const tooSlow = items.filter((it) => onFloor(it, floor) && isOverloaded(it));
 
   return (
     <main className="layout-page">
@@ -551,8 +599,43 @@ export default function LayoutPlannerPage() {
 
           {single && isLine(single) && (
             <div className="inspector">
-              <strong>{single.kind === "pipe" ? "Pipeline" : "Conveyor Belt"}</strong>
+              <strong className="named">
+                {single.itemId && <Icon id={single.itemId} size={20} />}
+                {single.kind === "pipe" ? "Pipeline" : "Conveyor Belt"}
+                {single.itemId && ` · ${gameItems[single.itemId]?.name ?? ""}`}
+              </strong>
               <span className="muted">{formatNumber(beltLength(single.points))} m long</span>
+              <label>
+                Carries ({single.kind === "pipe" ? "m³/min" : "per min"})
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="Set to check the tier"
+                  value={single.rate ?? ""}
+                  onChange={(e) =>
+                    updateItem(single.id, { rate: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) })
+                  }
+                />
+              </label>
+              {isOverloaded(single) && (
+                <p className="lp-warn">
+                  Too slow: this {single.kind} carries {formatNumber(lineCapacity(single))}/min at most. Raise the
+                  tier or split the load.
+                </p>
+              )}
+            </div>
+          )}
+
+          {single?.kind === "lift" && (
+            <div className="inspector">
+              <strong className="named">
+                <Icon id="lift" size={20} />
+                Conveyor Lift
+              </strong>
+              <span className="muted">
+                Links floor {floorOf(single) + 1} and floor {single.toFloor + 1}. Belts snap to it on both floors.
+              </span>
             </div>
           )}
 
@@ -619,6 +702,21 @@ export default function LayoutPlannerPage() {
         </section>
 
         <section>
+          <h3>Saved layouts</h3>
+          <SavedLibrary
+            storageKey="sp-saved-layouts"
+            noun="layout"
+            getData={() => ({ items })}
+            onLoad={(data) => {
+              history.commit(cleanItems(data?.items));
+              setSelectedIds(new Set());
+              setFloorState(0);
+              setFitRequest((n) => n + 1);
+            }}
+          />
+        </section>
+
+        <section>
           <h3>Layout stats</h3>
           <dl className="stats">
             <dt>Power use</dt>
@@ -635,6 +733,22 @@ export default function LayoutPlannerPage() {
               <>
                 <dt>Pipes</dt>
                 <dd>{formatNumber(totalPipe)} m</dd>
+              </>
+            )}
+            {liftCount > 0 && (
+              <>
+                <dt>Lifts</dt>
+                <dd>{liftCount}</dd>
+              </>
+            )}
+            {tooSlow.length > 0 && (
+              <>
+                <dt className="lp-warn">Too slow</dt>
+                <dd className="lp-warn">
+                  <button className="link-button" onClick={() => setSelectedIds(new Set(tooSlow.map((it) => it.id)))}>
+                    {tooSlow.length} belt{tooSlow.length === 1 ? "" : "s"} / pipe{tooSlow.length === 1 ? "" : "s"}
+                  </button>
+                </dd>
               </>
             )}
             {floorCounts.size > 1 && (

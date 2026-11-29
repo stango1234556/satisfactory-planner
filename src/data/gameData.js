@@ -19,6 +19,15 @@ export const items = dict({
   rawQuartz: item("rawQuartz", "Raw Quartz", { raw: true }),
   crudeOil: item("crudeOil", "Crude Oil", { raw: true, fluid: true, extractor: "oilExtractor" }),
   water: item("water", "Water", { raw: true, fluid: true, extractor: "waterExtractor" }),
+  sulfur: item("sulfur", "Sulfur", { raw: true }),
+  bauxite: item("bauxite", "Bauxite", { raw: true }),
+  uranium: item("uranium", "Uranium", { raw: true }),
+  sam: item("sam", "SAM", { raw: true }),
+  nitrogenGas: item("nitrogenGas", "Nitrogen Gas", { raw: true, fluid: true, extractor: "wellExtractor" }),
+  // Not mined: gathered by hand (power slugs) or left over from nuclear power.
+  powerShard: item("powerShard", "Power Shard", { raw: true, collected: "Power slugs" }),
+  uraniumWaste: item("uraniumWaste", "Uranium Waste", { raw: true, collected: "Nuclear Power Plant waste" }),
+  plutoniumWaste: item("plutoniumWaste", "Plutonium Waste", { raw: true, collected: "Nuclear Power Plant waste" }),
 
   // Ingots
   ironIngot: item("ironIngot", "Iron Ingot"),
@@ -69,6 +78,80 @@ export const items = dict({
   supercomputer: item("supercomputer", "Supercomputer"),
   modularEngine: item("modularEngine", "Modular Engine"),
   adaptiveControlUnit: item("adaptiveControlUnit", "Adaptive Control Unit"),
+
+  // Sulfur, fuels and packaging
+  blackPowder: item("blackPowder", "Black Powder"),
+  compactedCoal: item("compactedCoal", "Compacted Coal"),
+  smokelessPowder: item("smokelessPowder", "Smokeless Powder"),
+  turbofuel: item("turbofuel", "Turbofuel", { fluid: true }),
+  rocketFuel: item("rocketFuel", "Rocket Fuel", { fluid: true }),
+  ionizedFuel: item("ionizedFuel", "Ionized Fuel", { fluid: true }),
+  sulfuricAcid: item("sulfuricAcid", "Sulfuric Acid", { fluid: true }),
+  nitricAcid: item("nitricAcid", "Nitric Acid", { fluid: true }),
+  emptyCanister: item("emptyCanister", "Empty Canister"),
+  emptyFluidTank: item("emptyFluidTank", "Empty Fluid Tank"),
+  packagedWater: item("packagedWater", "Packaged Water"),
+  packagedOil: item("packagedOil", "Packaged Oil"),
+  packagedFuel: item("packagedFuel", "Packaged Fuel"),
+  packagedHeavyOilResidue: item("packagedHeavyOilResidue", "Packaged Heavy Oil Residue"),
+  packagedTurbofuel: item("packagedTurbofuel", "Packaged Turbofuel"),
+  packagedRocketFuel: item("packagedRocketFuel", "Packaged Rocket Fuel"),
+  packagedIonizedFuel: item("packagedIonizedFuel", "Packaged Ionized Fuel"),
+  packagedAluminaSolution: item("packagedAluminaSolution", "Packaged Alumina Solution"),
+  packagedSulfuricAcid: item("packagedSulfuricAcid", "Packaged Sulfuric Acid"),
+  packagedNitrogenGas: item("packagedNitrogenGas", "Packaged Nitrogen Gas"),
+  packagedNitricAcid: item("packagedNitricAcid", "Packaged Nitric Acid"),
+
+  // Aluminum
+  aluminaSolution: item("aluminaSolution", "Alumina Solution", { fluid: true }),
+  aluminumScrap: item("aluminumScrap", "Aluminum Scrap"),
+  aluminumIngot: item("aluminumIngot", "Aluminum Ingot"),
+  alcladAluminumSheet: item("alcladAluminumSheet", "Alclad Aluminum Sheet"),
+  aluminumCasing: item("aluminumCasing", "Aluminum Casing"),
+  battery: item("battery", "Battery"),
+  heatSink: item("heatSink", "Heat Sink"),
+  coolingSystem: item("coolingSystem", "Cooling System"),
+  radioControlUnit: item("radioControlUnit", "Radio Control Unit"),
+
+  // Late-game parts and nuclear
+  fusedModularFrame: item("fusedModularFrame", "Fused Modular Frame"),
+  turboMotor: item("turboMotor", "Turbo Motor"),
+  electromagneticControlRod: item("electromagneticControlRod", "Electromagnetic Control Rod"),
+  pressureConversionCube: item("pressureConversionCube", "Pressure Conversion Cube"),
+  magneticFieldGenerator: item("magneticFieldGenerator", "Magnetic Field Generator"),
+  thermalPropulsionRocket: item("thermalPropulsionRocket", "Thermal Propulsion Rocket"),
+  assemblyDirectorSystem: item("assemblyDirectorSystem", "Assembly Director System"),
+  encasedUraniumCell: item("encasedUraniumCell", "Encased Uranium Cell"),
+  uraniumFuelRod: item("uraniumFuelRod", "Uranium Fuel Rod"),
+  nonFissileUranium: item("nonFissileUranium", "Non-Fissile Uranium"),
+  plutoniumPellet: item("plutoniumPellet", "Plutonium Pellet"),
+  encasedPlutoniumCell: item("encasedPlutoniumCell", "Encased Plutonium Cell"),
+  plutoniumFuelRod: item("plutoniumFuelRod", "Plutonium Fuel Rod"),
+  copperPowder: item("copperPowder", "Copper Powder"),
+  nuclearPasta: item("nuclearPasta", "Nuclear Pasta"),
+
+  // SAM, Ficsite and quantum tech
+  reanimatedSam: item("reanimatedSam", "Reanimated SAM"),
+  ficsiteIngot: item("ficsiteIngot", "Ficsite Ingot"),
+  ficsiteTrigon: item("ficsiteTrigon", "Ficsite Trigon"),
+  diamonds: item("diamonds", "Diamonds"),
+  timeCrystal: item("timeCrystal", "Time Crystal"),
+  darkMatterResidue: item("darkMatterResidue", "Dark Matter Residue", { fluid: true }),
+  darkMatterCrystal: item("darkMatterCrystal", "Dark Matter Crystal"),
+  excitedPhotonicMatter: item("excitedPhotonicMatter", "Excited Photonic Matter", { fluid: true }),
+  samFluctuator: item("samFluctuator", "SAM Fluctuator"),
+  singularityCell: item("singularityCell", "Singularity Cell"),
+  superpositionOscillator: item("superpositionOscillator", "Superposition Oscillator"),
+  neuralQuantumProcessor: item("neuralQuantumProcessor", "Neural-Quantum Processor"),
+  aiExpansionServer: item("aiExpansionServer", "AI Expansion Server"),
+  alienPowerMatrix: item("alienPowerMatrix", "Alien Power Matrix"),
+  biochemicalSculptor: item("biochemicalSculptor", "Biochemical Sculptor"),
+  ballisticWarpDrive: item("ballisticWarpDrive", "Ballistic Warp Drive"),
+  ficsonium: item("ficsonium", "Ficsonium"),
+  ficsoniumFuelRod: item("ficsoniumFuelRod", "Ficsonium Fuel Rod"),
+
+  // Power, used only when the calculator plans generators (MW, not an item)
+  power: item("power", "Power", { virtual: true }),
 });
 
 // Footprints are width x length in meters (1 foundation = 8 m).
@@ -122,6 +205,85 @@ export const buildings = dict({
     sloopSlots: 2,
     buildCost: [["motor", 10], ["encasedIndustrialBeam", 10], ["steelPipe", 30], ["copperSheet", 20]],
   },
+  blender: {
+    id: "blender",
+    name: "Blender",
+    powerMw: 75,
+    size: [18, 16],
+    sloopSlots: 4,
+    buildCost: [["computer", 10], ["heavyModularFrame", 10], ["motor", 20], ["aluminumCasing", 50]],
+  },
+  packager: {
+    id: "packager",
+    name: "Packager",
+    powerMw: 10,
+    size: [8, 8],
+    sloopSlots: 0,
+    buildCost: [["steelBeam", 20], ["rubber", 10], ["plastic", 10]],
+  },
+  // Variable-power buildings use their average draw (recipes can override).
+  particleAccelerator: {
+    id: "particleAccelerator",
+    name: "Particle Accelerator",
+    powerMw: 500,
+    size: [24, 38],
+    sloopSlots: 4,
+    buildCost: [["turboMotor", 10], ["supercomputer", 10], ["fusedModularFrame", 25], ["coolingSystem", 50], ["quickwire", 500]],
+  },
+  converter: {
+    id: "converter",
+    name: "Converter",
+    powerMw: 250,
+    size: [16, 16],
+    sloopSlots: 2,
+    buildCost: [["fusedModularFrame", 10], ["coolingSystem", 25], ["radioControlUnit", 50], ["samFluctuator", 100]],
+  },
+  quantumEncoder: {
+    id: "quantumEncoder",
+    name: "Quantum Encoder",
+    powerMw: 1000,
+    size: [22, 50],
+    sloopSlots: 4,
+    buildCost: [["turboMotor", 20], ["supercomputer", 20], ["coolingSystem", 50], ["timeCrystal", 50], ["ficsiteTrigon", 100]],
+  },
+
+  // Generators: `generates` MW at 100% instead of using power.
+  coalGenerator: {
+    id: "coalGenerator",
+    name: "Coal Generator",
+    powerMw: 0,
+    generates: 75,
+    size: [10, 26],
+    sloopSlots: 0,
+    buildCost: [["reinforcedIronPlate", 20], ["rotor", 10], ["cable", 30]],
+  },
+  fuelGenerator: {
+    id: "fuelGenerator",
+    name: "Fuel Generator",
+    powerMw: 0,
+    generates: 250,
+    size: [20, 20],
+    sloopSlots: 0,
+    buildCost: [["motor", 15], ["encasedIndustrialBeam", 15], ["copperSheet", 30], ["rubber", 50], ["quickwire", 50]],
+  },
+  nuclearPlant: {
+    id: "nuclearPlant",
+    name: "Nuclear Power Plant",
+    powerMw: 0,
+    generates: 2500,
+    size: [36, 43],
+    sloopSlots: 0,
+    buildCost: [["supercomputer", 10], ["heavyModularFrame", 25], ["alcladAluminumSheet", 100], ["cable", 200], ["concrete", 250]],
+  },
+  geothermalGenerator: {
+    id: "geothermalGenerator",
+    name: "Geothermal Generator",
+    powerMw: 0,
+    generates: 200, // average on a normal geyser (100 impure, 400 pure)
+    size: [19, 20],
+    sloopSlots: 0,
+    buildCost: [["motor", 10], ["modularFrame", 25], ["highSpeedConnector", 25], ["copperSheet", 50], ["wire", 250]],
+  },
 });
 
 // Extraction rates are for a Normal purity node at 100% clock speed.
@@ -151,7 +313,35 @@ export const extractors = dict({
     size: [20, 19.5],
     buildCost: [["copperSheet", 20], ["reinforcedIronPlate", 10], ["rotor", 10]],
   },
+  // Nitrogen comes from resource wells: one Pressurizer (150 MW) per well
+  // powers several unpowered extractors on its satellite nodes.
+  wellExtractor: {
+    id: "wellExtractor",
+    name: "Resource Well Extractor",
+    rate: 60,
+    powerMw: 0,
+    usesPurity: true,
+    size: [4, 4],
+    buildCost: [["steelBeam", 10], ["aluminumCasing", 10]],
+  },
 });
+
+// What the calculator can build to power the factory, and the fuel each uses
+// per generator at 100% (from the wiki's generator pages).
+export const powerOptions = [
+  { id: "none", name: "Don't plan power" },
+  { id: "coal", name: "Coal Generator · Coal", building: "coalGenerator", inputs: [["coal", 15], ["water", 45]] },
+  { id: "compactedCoal", name: "Coal Generator · Compacted Coal", building: "coalGenerator", inputs: [["compactedCoal", 7.142857], ["water", 45]] },
+  { id: "petroleumCoke", name: "Coal Generator · Petroleum Coke", building: "coalGenerator", inputs: [["petroleumCoke", 25], ["water", 45]] },
+  { id: "fuel", name: "Fuel Generator · Fuel", building: "fuelGenerator", inputs: [["fuel", 20]] },
+  { id: "turbofuel", name: "Fuel Generator · Turbofuel", building: "fuelGenerator", inputs: [["turbofuel", 7.5]] },
+  { id: "rocketFuel", name: "Fuel Generator · Rocket Fuel", building: "fuelGenerator", inputs: [["rocketFuel", 4.166667]] },
+  { id: "ionizedFuel", name: "Fuel Generator · Ionized Fuel", building: "fuelGenerator", inputs: [["ionizedFuel", 3]] },
+  { id: "uranium", name: "Nuclear · Uranium Fuel Rods", building: "nuclearPlant", inputs: [["uraniumFuelRod", 0.2], ["water", 240]], waste: [["uraniumWaste", 10]] },
+  { id: "plutonium", name: "Nuclear · Plutonium Fuel Rods", building: "nuclearPlant", inputs: [["plutoniumFuelRod", 0.1], ["water", 240]], waste: [["plutoniumWaste", 1]] },
+  { id: "ficsonium", name: "Nuclear · Ficsonium Fuel Rods", building: "nuclearPlant", inputs: [["ficsoniumFuelRod", 1], ["water", 240]] },
+  { id: "geothermal", name: "Geothermal (normal geyser)", building: "geothermalGenerator", inputs: [] },
+];
 
 // Total extraction available on the whole map per minute (every node at
 // Miner Mk.3 / 250%, per the wiki's Resource Node page). Only used as
@@ -164,6 +354,15 @@ export const mapTotals = dict({
   cateriumOre: 15000,
   rawQuartz: 13500,
   crudeOil: 12600,
+  sulfur: 10800,
+  bauxite: 12300,
+  uranium: 2100,
+  sam: 10200,
+  nitrogenGas: 12000,
+  // Not on the map; weighted as very scarce so the solver avoids them.
+  powerShard: 300,
+  uraniumWaste: 3000,
+  plutoniumWaste: 3000,
 });
 
 export const purities = dict({
@@ -305,7 +504,146 @@ const recipeList = [
   alt("altCrystalComputer", "Crystal Computer", "assembler", [["circuitBoard", 5], ["crystalOscillator", 5 / 3]], [["computer", 10 / 3]]),
   alt("altSiliconHighSpeedConnector", "Silicon High-Speed Connector", "manufacturer", [["quickwire", 90], ["silica", 37.5], ["circuitBoard", 3]], [["highSpeedConnector", 3]]),
   alt("altInsulatedCrystalOscillator", "Insulated Crystal Oscillator", "manufacturer", [["quartzCrystal", 18.75], ["rubber", 13.125], ["aiLimiter", 1.875]], [["crystalOscillator", 1.875]]),
+
+  // Sulfur and fuels
+  recipe("blackPowder", "Black Powder", "assembler", [["coal", 15], ["sulfur", 15]], [["blackPowder", 30]]),
+  alt("altFineBlackPowder", "Fine Black Powder", "assembler", [["sulfur", 7.5], ["compactedCoal", 15]], [["blackPowder", 45]]),
+  recipe("compactedCoal", "Compacted Coal", "assembler", [["coal", 25], ["sulfur", 25]], [["compactedCoal", 25]]),
+  recipe("smokelessPowder", "Smokeless Powder", "refinery", [["blackPowder", 20], ["heavyOilResidue", 10]], [["smokelessPowder", 20]]),
+  recipe("turbofuel", "Turbofuel", "refinery", [["fuel", 22.5], ["compactedCoal", 15]], [["turbofuel", 18.75]]),
+  alt("altTurboBlendFuel", "Turbo Blend Fuel", "blender", [["fuel", 15], ["heavyOilResidue", 30], ["sulfur", 22.5], ["petroleumCoke", 22.5]], [["turbofuel", 45]]),
+  alt("altTurboHeavyFuel", "Turbo Heavy Fuel", "refinery", [["heavyOilResidue", 37.5], ["compactedCoal", 30]], [["turbofuel", 30]]),
+  recipe("rocketFuel", "Rocket Fuel", "blender", [["turbofuel", 60], ["nitricAcid", 10]], [["rocketFuel", 100], ["compactedCoal", 10]]),
+  alt("altNitroRocketFuel", "Nitro Rocket Fuel", "blender", [["fuel", 100], ["nitrogenGas", 75], ["sulfur", 100], ["coal", 50]], [["rocketFuel", 150], ["compactedCoal", 25]]),
+  recipe("ionizedFuel", "Ionized Fuel", "refinery", [["rocketFuel", 40], ["powerShard", 2.5]], [["ionizedFuel", 40], ["compactedCoal", 5]]),
+  alt("altDarkIonFuel", "Dark-Ion Fuel", "converter", [["packagedRocketFuel", 240], ["darkMatterCrystal", 80]], [["ionizedFuel", 200], ["compactedCoal", 40]]),
+  alt("altDilutedFuel", "Diluted Fuel", "blender", [["heavyOilResidue", 50], ["water", 100]], [["fuel", 100]]),
+  recipe("sulfuricAcid", "Sulfuric Acid", "refinery", [["sulfur", 50], ["water", 50]], [["sulfuricAcid", 50]]),
+  recipe("nitricAcid", "Nitric Acid", "blender", [["nitrogenGas", 120], ["water", 30], ["ironPlate", 10]], [["nitricAcid", 30]]),
+  alt("altLeachedCopperIngot", "Leached Copper Ingot", "refinery", [["copperOre", 45], ["sulfuricAcid", 25]], [["copperIngot", 110]]),
+  alt("altLeachedIronIngot", "Leached Iron Ingot", "refinery", [["ironOre", 50], ["sulfuricAcid", 10]], [["ironIngot", 100]]),
+  alt("altLeachedCateriumIngot", "Leached Caterium Ingot", "refinery", [["cateriumOre", 54], ["sulfuricAcid", 30]], [["cateriumIngot", 36]]),
+
+  // Packaging (Packager). Packing is each packaged item's recipe; unpacking
+  // is an extra way to get the fluid back.
+  recipe("emptyCanister", "Empty Canister", "constructor", [["plastic", 30]], [["emptyCanister", 60]]),
+  alt("altCoatedIronCanister", "Coated Iron Canister", "assembler", [["ironPlate", 30], ["copperSheet", 15]], [["emptyCanister", 60]]),
+  alt("altSteelCanister", "Steel Canister", "constructor", [["steelIngot", 40]], [["emptyCanister", 40]]),
+  recipe("emptyFluidTank", "Empty Fluid Tank", "constructor", [["aluminumIngot", 60]], [["emptyFluidTank", 60]]),
+  recipe("packagedWater", "Packaged Water", "packager", [["water", 60], ["emptyCanister", 60]], [["packagedWater", 60]]),
+  recipe("packagedOil", "Packaged Oil", "packager", [["crudeOil", 30], ["emptyCanister", 30]], [["packagedOil", 30]]),
+  recipe("packagedFuel", "Packaged Fuel", "packager", [["fuel", 40], ["emptyCanister", 40]], [["packagedFuel", 40]]),
+  alt("altDilutedPackagedFuel", "Diluted Packaged Fuel", "refinery", [["heavyOilResidue", 30], ["packagedWater", 60]], [["packagedFuel", 60]]),
+  base("unpackageFuel", "Unpackage Fuel", "packager", [["packagedFuel", 60]], [["fuel", 60], ["emptyCanister", 60]]),
+  recipe("packagedHeavyOilResidue", "Packaged Heavy Oil Residue", "packager", [["heavyOilResidue", 30], ["emptyCanister", 30]], [["packagedHeavyOilResidue", 30]]),
+  base("unpackageHeavyOilResidue", "Unpackage Heavy Oil Residue", "packager", [["packagedHeavyOilResidue", 20]], [["heavyOilResidue", 20], ["emptyCanister", 20]]),
+  recipe("packagedTurbofuel", "Packaged Turbofuel", "packager", [["turbofuel", 20], ["emptyCanister", 20]], [["packagedTurbofuel", 20]]),
+  base("unpackageTurbofuel", "Unpackage Turbofuel", "packager", [["packagedTurbofuel", 20]], [["turbofuel", 20], ["emptyCanister", 20]]),
+  recipe("packagedRocketFuel", "Packaged Rocket Fuel", "packager", [["rocketFuel", 120], ["emptyFluidTank", 60]], [["packagedRocketFuel", 60]]),
+  base("unpackageRocketFuel", "Unpackage Rocket Fuel", "packager", [["packagedRocketFuel", 60]], [["rocketFuel", 120], ["emptyFluidTank", 60]]),
+  recipe("packagedIonizedFuel", "Packaged Ionized Fuel", "packager", [["ionizedFuel", 80], ["emptyFluidTank", 40]], [["packagedIonizedFuel", 40]]),
+  base("unpackageIonizedFuel", "Unpackage Ionized Fuel", "packager", [["packagedIonizedFuel", 40]], [["ionizedFuel", 80], ["emptyFluidTank", 40]]),
+  recipe("packagedAluminaSolution", "Packaged Alumina Solution", "packager", [["aluminaSolution", 120], ["emptyCanister", 120]], [["packagedAluminaSolution", 120]]),
+  base("unpackageAluminaSolution", "Unpackage Alumina Solution", "packager", [["packagedAluminaSolution", 120]], [["aluminaSolution", 120], ["emptyCanister", 120]]),
+  recipe("packagedSulfuricAcid", "Packaged Sulfuric Acid", "packager", [["sulfuricAcid", 40], ["emptyCanister", 40]], [["packagedSulfuricAcid", 40]]),
+  base("unpackageSulfuricAcid", "Unpackage Sulfuric Acid", "packager", [["packagedSulfuricAcid", 60]], [["sulfuricAcid", 60], ["emptyCanister", 60]]),
+  recipe("packagedNitrogenGas", "Packaged Nitrogen Gas", "packager", [["nitrogenGas", 240], ["emptyFluidTank", 60]], [["packagedNitrogenGas", 60]]),
+  recipe("packagedNitricAcid", "Packaged Nitric Acid", "packager", [["nitricAcid", 30], ["emptyFluidTank", 30]], [["packagedNitricAcid", 30]]),
+  base("unpackageNitricAcid", "Unpackage Nitric Acid", "packager", [["packagedNitricAcid", 20]], [["nitricAcid", 20], ["emptyFluidTank", 20]]),
+
+  // Aluminum
+  recipe("aluminaSolution", "Alumina Solution", "refinery", [["bauxite", 120], ["water", 180]], [["aluminaSolution", 120], ["silica", 50]]),
+  alt("altSloppyAlumina", "Sloppy Alumina", "refinery", [["bauxite", 200], ["water", 200]], [["aluminaSolution", 240]]),
+  recipe("aluminumScrap", "Aluminum Scrap", "refinery", [["aluminaSolution", 240], ["coal", 120]], [["aluminumScrap", 360], ["water", 120]]),
+  alt("altElectrodeAluminumScrap", "Electrode Aluminum Scrap", "refinery", [["aluminaSolution", 180], ["petroleumCoke", 60]], [["aluminumScrap", 300], ["water", 105]]),
+  alt("altInstantScrap", "Instant Scrap", "blender", [["bauxite", 150], ["coal", 100], ["sulfuricAcid", 50], ["water", 60]], [["aluminumScrap", 300], ["water", 50]]),
+  recipe("aluminumIngot", "Aluminum Ingot", "foundry", [["aluminumScrap", 90], ["silica", 75]], [["aluminumIngot", 60]]),
+  alt("altPureAluminumIngot", "Pure Aluminum Ingot", "smelter", [["aluminumScrap", 60]], [["aluminumIngot", 30]]),
+  recipe("alcladAluminumSheet", "Alclad Aluminum Sheet", "assembler", [["aluminumIngot", 30], ["copperIngot", 10]], [["alcladAluminumSheet", 30]]),
+  recipe("aluminumCasing", "Aluminum Casing", "constructor", [["aluminumIngot", 90]], [["aluminumCasing", 60]]),
+  alt("altAlcladCasing", "Alclad Casing", "assembler", [["aluminumIngot", 150], ["copperIngot", 75]], [["aluminumCasing", 112.5]]),
+  recipe("battery", "Battery", "blender", [["sulfuricAcid", 50], ["aluminaSolution", 40], ["aluminumCasing", 20]], [["battery", 20], ["water", 30]]),
+  alt("altClassicBattery", "Classic Battery", "manufacturer", [["sulfur", 45], ["alcladAluminumSheet", 52.5], ["plastic", 60], ["wire", 90]], [["battery", 30]]),
+  recipe("heatSink", "Heat Sink", "assembler", [["alcladAluminumSheet", 37.5], ["copperSheet", 22.5]], [["heatSink", 7.5]]),
+  alt("altHeatExchanger", "Heat Exchanger", "assembler", [["aluminumCasing", 30], ["rubber", 30]], [["heatSink", 10]]),
+  recipe("coolingSystem", "Cooling System", "blender", [["heatSink", 12], ["rubber", 12], ["water", 30], ["nitrogenGas", 150]], [["coolingSystem", 6]]),
+  alt("altCoolingDevice", "Cooling Device", "blender", [["heatSink", 10], ["motor", 2.5], ["nitrogenGas", 60]], [["coolingSystem", 5]]),
+  recipe("radioControlUnit", "Radio Control Unit", "manufacturer", [["aluminumCasing", 40], ["crystalOscillator", 1.25], ["computer", 2.5]], [["radioControlUnit", 2.5]]),
+  alt("altRadioConnectionUnit", "Radio Connection Unit", "manufacturer", [["heatSink", 15], ["highSpeedConnector", 7.5], ["quartzCrystal", 45]], [["radioControlUnit", 3.75]]),
+  alt("altRadioControlSystem", "Radio Control System", "manufacturer", [["crystalOscillator", 1.5], ["circuitBoard", 15], ["aluminumCasing", 90], ["rubber", 45]], [["radioControlUnit", 4.5]]),
+
+  // Late-game parts
+  recipe("fusedModularFrame", "Fused Modular Frame", "blender", [["heavyModularFrame", 1.5], ["aluminumCasing", 75], ["nitrogenGas", 37.5]], [["fusedModularFrame", 1.5]]),
+  alt("altHeatFusedFrame", "Heat-Fused Frame", "blender", [["heavyModularFrame", 3], ["aluminumIngot", 150], ["nitricAcid", 24], ["fuel", 30]], [["fusedModularFrame", 3]]),
+  recipe("electromagneticControlRod", "Electromagnetic Control Rod", "assembler", [["stator", 6], ["aiLimiter", 4]], [["electromagneticControlRod", 4]]),
+  alt("altElectromagneticConnectionRod", "Electromagnetic Connection Rod", "assembler", [["stator", 8], ["highSpeedConnector", 4]], [["electromagneticControlRod", 8]]),
+  recipe("turboMotor", "Turbo Motor", "manufacturer", [["coolingSystem", 7.5], ["radioControlUnit", 3.75], ["motor", 7.5], ["rubber", 45]], [["turboMotor", 1.875]]),
+  alt("altTurboElectricMotor", "Turbo Electric Motor", "manufacturer", [["motor", 6.5625], ["radioControlUnit", 8.4375], ["electromagneticControlRod", 4.6875], ["rotor", 6.5625]], [["turboMotor", 2.8125]]),
+  alt("altTurboPressureMotor", "Turbo Pressure Motor", "manufacturer", [["motor", 7.5], ["pressureConversionCube", 1.875], ["packagedNitrogenGas", 45], ["stator", 15]], [["turboMotor", 3.75]]),
+  recipe("pressureConversionCube", "Pressure Conversion Cube", "assembler", [["fusedModularFrame", 1], ["radioControlUnit", 2]], [["pressureConversionCube", 1]]),
+  recipe("magneticFieldGenerator", "Magnetic Field Generator", "assembler", [["versatileFramework", 2.5], ["electromagneticControlRod", 1]], [["magneticFieldGenerator", 1]]),
+  recipe("thermalPropulsionRocket", "Thermal Propulsion Rocket", "manufacturer", [["modularEngine", 2.5], ["turboMotor", 1], ["coolingSystem", 3], ["fusedModularFrame", 1]], [["thermalPropulsionRocket", 1]]),
+  recipe("assemblyDirectorSystem", "Assembly Director System", "assembler", [["adaptiveControlUnit", 1.5], ["supercomputer", 0.75]], [["assemblyDirectorSystem", 0.75]]),
+  alt("altElectricMotor", "Electric Motor", "assembler", [["electromagneticControlRod", 3.75], ["rotor", 7.5]], [["motor", 7.5]]),
+  alt("altSuperStateComputer", "Super-State Computer", "manufacturer", [["computer", 7.2], ["electromagneticControlRod", 2.4], ["battery", 24], ["wire", 60]], [["supercomputer", 2.4]]),
+  alt("altOcSupercomputer", "OC Supercomputer", "assembler", [["radioControlUnit", 6], ["coolingSystem", 6]], [["supercomputer", 3]]),
+
+  // Nuclear
+  recipe("encasedUraniumCell", "Encased Uranium Cell", "blender", [["uranium", 50], ["concrete", 15], ["sulfuricAcid", 40]], [["encasedUraniumCell", 25], ["sulfuricAcid", 10]]),
+  alt("altInfusedUraniumCell", "Infused Uranium Cell", "manufacturer", [["uranium", 25], ["silica", 15], ["sulfur", 25], ["quickwire", 75]], [["encasedUraniumCell", 20]]),
+  recipe("uraniumFuelRod", "Uranium Fuel Rod", "manufacturer", [["encasedUraniumCell", 20], ["encasedIndustrialBeam", 1.2], ["electromagneticControlRod", 2]], [["uraniumFuelRod", 0.4]]),
+  alt("altUraniumFuelUnit", "Uranium Fuel Unit", "manufacturer", [["encasedUraniumCell", 20], ["electromagneticControlRod", 2], ["crystalOscillator", 0.6], ["rotor", 2]], [["uraniumFuelRod", 0.6]]),
+  recipe("nonFissileUranium", "Non-Fissile Uranium", "blender", [["uraniumWaste", 37.5], ["silica", 25], ["nitricAcid", 15], ["sulfuricAcid", 15]], [["nonFissileUranium", 50]]),
+  alt("altFertileUranium", "Fertile Uranium", "blender", [["uranium", 25], ["uraniumWaste", 25], ["nitricAcid", 15], ["sulfuricAcid", 25]], [["nonFissileUranium", 100]]),
+  recipe("plutoniumPellet", "Plutonium Pellet", "particleAccelerator", [["nonFissileUranium", 100], ["uraniumWaste", 25]], [["plutoniumPellet", 30]]),
+  recipe("encasedPlutoniumCell", "Encased Plutonium Cell", "assembler", [["plutoniumPellet", 10], ["concrete", 20]], [["encasedPlutoniumCell", 5]]),
+  alt("altInstantPlutoniumCell", "Instant Plutonium Cell", "particleAccelerator", [["nonFissileUranium", 75], ["aluminumCasing", 10]], [["encasedPlutoniumCell", 10]]),
+  recipe("plutoniumFuelRod", "Plutonium Fuel Rod", "manufacturer", [["encasedPlutoniumCell", 7.5], ["steelBeam", 4.5], ["electromagneticControlRod", 1.5], ["heatSink", 2.5]], [["plutoniumFuelRod", 0.25]]),
+  alt("altPlutoniumFuelUnit", "Plutonium Fuel Unit", "assembler", [["encasedPlutoniumCell", 10], ["pressureConversionCube", 0.5]], [["plutoniumFuelRod", 0.5]]),
+  recipe("copperPowder", "Copper Powder", "constructor", [["copperIngot", 300]], [["copperPowder", 50]]),
+  recipe("nuclearPasta", "Nuclear Pasta", "particleAccelerator", [["copperPowder", 100], ["pressureConversionCube", 0.5]], [["nuclearPasta", 0.5]]),
+
+  // SAM, Ficsite and quantum tech
+  recipe("reanimatedSam", "Reanimated SAM", "constructor", [["sam", 120]], [["reanimatedSam", 30]]),
+  recipe("ficsiteIngot", "Ficsite Ingot (Iron)", "converter", [["reanimatedSam", 40], ["ironIngot", 240]], [["ficsiteIngot", 10]]),
+  base("ficsiteIngotAluminum", "Ficsite Ingot (Aluminum)", "converter", [["reanimatedSam", 60], ["aluminumIngot", 120]], [["ficsiteIngot", 30]]),
+  base("ficsiteIngotCaterium", "Ficsite Ingot (Caterium)", "converter", [["reanimatedSam", 45], ["cateriumIngot", 60]], [["ficsiteIngot", 15]]),
+  recipe("ficsiteTrigon", "Ficsite Trigon", "constructor", [["ficsiteIngot", 10]], [["ficsiteTrigon", 30]]),
+  recipe("diamonds", "Diamonds", "particleAccelerator", [["coal", 600]], [["diamonds", 30]]),
+  alt("altCloudyDiamonds", "Cloudy Diamonds", "particleAccelerator", [["coal", 240], ["limestone", 480]], [["diamonds", 20]]),
+  alt("altOilBasedDiamonds", "Oil-Based Diamonds", "particleAccelerator", [["crudeOil", 200]], [["diamonds", 40]]),
+  alt("altPetroleumDiamonds", "Petroleum Diamonds", "particleAccelerator", [["petroleumCoke", 720]], [["diamonds", 30]]),
+  alt("altPinkDiamonds", "Pink Diamonds", "converter", [["coal", 120], ["quartzCrystal", 45]], [["diamonds", 15]]),
+  alt("altTurboDiamonds", "Turbo Diamonds", "particleAccelerator", [["coal", 600], ["packagedTurbofuel", 40]], [["diamonds", 60]]),
+  recipe("timeCrystal", "Time Crystal", "converter", [["diamonds", 12]], [["timeCrystal", 6]]),
+  recipe("darkMatterResidue", "Dark Matter Residue", "converter", [["reanimatedSam", 50]], [["darkMatterResidue", 100]]),
+  recipe("darkMatterCrystal", "Dark Matter Crystal", "particleAccelerator", [["diamonds", 30], ["darkMatterResidue", 150]], [["darkMatterCrystal", 30]]),
+  alt("altDarkMatterCrystallization", "Dark Matter Crystallization", "particleAccelerator", [["darkMatterResidue", 200]], [["darkMatterCrystal", 20]]),
+  alt("altDarkMatterTrap", "Dark Matter Trap", "particleAccelerator", [["timeCrystal", 30], ["darkMatterResidue", 150]], [["darkMatterCrystal", 60]]),
+  recipe("excitedPhotonicMatter", "Excited Photonic Matter", "converter", [], [["excitedPhotonicMatter", 200]]),
+  recipe("samFluctuator", "SAM Fluctuator", "manufacturer", [["reanimatedSam", 60], ["wire", 50], ["steelPipe", 30]], [["samFluctuator", 10]]),
+  recipe("singularityCell", "Singularity Cell", "manufacturer", [["nuclearPasta", 1], ["darkMatterCrystal", 20], ["ironPlate", 100], ["concrete", 200]], [["singularityCell", 10]]),
+  recipe("superpositionOscillator", "Superposition Oscillator", "quantumEncoder", [["darkMatterCrystal", 30], ["crystalOscillator", 5], ["alcladAluminumSheet", 45], ["excitedPhotonicMatter", 125]], [["superpositionOscillator", 5], ["darkMatterResidue", 125]]),
+  recipe("neuralQuantumProcessor", "Neural-Quantum Processor", "quantumEncoder", [["timeCrystal", 15], ["supercomputer", 3], ["ficsiteTrigon", 45], ["excitedPhotonicMatter", 75]], [["neuralQuantumProcessor", 3], ["darkMatterResidue", 75]]),
+  recipe("aiExpansionServer", "AI Expansion Server", "quantumEncoder", [["magneticFieldGenerator", 4], ["neuralQuantumProcessor", 4], ["superpositionOscillator", 4], ["excitedPhotonicMatter", 100]], [["aiExpansionServer", 4], ["darkMatterResidue", 100]]),
+  recipe("alienPowerMatrix", "Alien Power Matrix", "quantumEncoder", [["samFluctuator", 12.5], ["powerShard", 7.5], ["superpositionOscillator", 7.5], ["excitedPhotonicMatter", 60]], [["alienPowerMatrix", 2.5], ["darkMatterResidue", 60]]),
+  recipe("biochemicalSculptor", "Biochemical Sculptor", "blender", [["assemblyDirectorSystem", 0.5], ["ficsiteTrigon", 40], ["water", 10]], [["biochemicalSculptor", 2]]),
+  recipe("ballisticWarpDrive", "Ballistic Warp Drive", "manufacturer", [["thermalPropulsionRocket", 1], ["singularityCell", 5], ["superpositionOscillator", 2], ["darkMatterCrystal", 40]], [["ballisticWarpDrive", 1]]),
+  recipe("ficsonium", "Ficsonium", "particleAccelerator", [["plutoniumWaste", 10], ["singularityCell", 10], ["darkMatterResidue", 200]], [["ficsonium", 10]]),
+  recipe("ficsoniumFuelRod", "Ficsonium Fuel Rod", "quantumEncoder", [["ficsonium", 5], ["electromagneticControlRod", 5], ["ficsiteTrigon", 100], ["excitedPhotonicMatter", 50]], [["ficsoniumFuelRod", 2.5], ["darkMatterResidue", 50]]),
 ];
+
+// Particle Accelerator power varies by recipe (wiki averages); others use
+// their building's power.
+const RECIPE_POWER = dict({
+  nuclearPasta: 1000,
+  darkMatterCrystal: 1000,
+  altDarkMatterCrystallization: 1000,
+  altDarkMatterTrap: 1000,
+});
+recipeList.forEach((r) => {
+  if (RECIPE_POWER[r.id]) r.powerMw = RECIPE_POWER[r.id];
+});
 
 export const recipes = dict(Object.fromEntries(recipeList.map((r) => [r.id, r])));
 

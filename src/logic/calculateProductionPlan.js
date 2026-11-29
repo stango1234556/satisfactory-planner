@@ -9,6 +9,7 @@ import {
   miners,
   pipeTiers,
   POWER_EXPONENT,
+  powerOptions,
   purities,
   recipes,
   recipesForItem,
@@ -45,6 +46,10 @@ function allocateMachines(exact, maxClock, basePowerMw, powerMultiplier = 1) {
 
 function extractorFor(itemId, minerId, purityId) {
   const purity = purities[purityId] ?? purities.normal;
+  // Gathered by hand or left over from power plants: no machine to build.
+  if (items[itemId]?.collected) {
+    return { id: "collected", name: items[itemId].collected, rate: Infinity, powerMw: 0 };
+  }
   const fluidExtractor = extractors[items[itemId]?.extractor];
   if (fluidExtractor) {
     const multiplier = fluidExtractor.usesPurity ? purity.multiplier : 1;
@@ -86,6 +91,9 @@ export function transportFor(itemId, rate, beltTier = 6, pipeTier = 2) {
  *   alternates in `unlocked` ({ [recipeId]: true }) instead of using
  *   `recipeChoices`. It minimizes scarcity-weighted resources (rates mode)
  *   or maximizes output (max mode).
+ * - powerSource: a powerOptions id. When set, power (MW) is balanced like an
+ *   item: every machine uses it, and the solver adds enough generators plus
+ *   the chain that makes their fuel (whose machines need power too).
  *
  * The chosen recipes are balanced with a linear program, so byproducts
  * (e.g. Heavy Oil Residue from Plastic) are used before more is made, and
@@ -105,6 +113,7 @@ export function calculateProductionPlan({
   freeWater = true,
   autoRecipes = false,
   unlocked = {},
+  powerSource = "none",
 }) {
   const getRecipe = (itemId) => {
     const chosen = recipes[recipeChoices[itemId]];
@@ -138,6 +147,28 @@ export function calculateProductionPlan({
   const usedRecipes = new Map();
   const seen = new Set();
   const stack = [...targetIds].reverse();
+
+  // Generators are a pseudo-recipe that turns fuel into "power".
+  const powerOption = powerOptions.find((option) => option.id === powerSource && option.building);
+  const planPower = Boolean(powerOption) && targetIds.length > 0;
+  if (planPower) {
+    const plant = buildings[powerOption.building];
+    const generator = {
+      id: `power:${powerOption.id}`,
+      name: powerOption.inputs.length ? `Burn ${items[powerOption.inputs[0][0]].name}` : "Geothermal power",
+      buildingId: plant.id,
+      alt: false,
+      generator: true,
+      inputs: powerOption.inputs.map(([itemId, rate]) => ({ itemId, rate })),
+      outputs: [
+        { itemId: "power", rate: plant.generates },
+        ...(powerOption.waste ?? []).map(([itemId, rate]) => ({ itemId, rate })),
+      ],
+    };
+    usedRecipes.set(generator.id, generator);
+    generator.inputs.forEach((input) => stack.push(input.itemId));
+  }
+
   while (stack.length) {
     const itemId = stack.pop();
     if (seen.has(itemId)) continue;
@@ -152,8 +183,14 @@ export function calculateProductionPlan({
 
   const chainInfo = () =>
     chainItems.map((itemId) => ({ itemId, recipeId: autoRecipes ? null : getRecipe(itemId).id }));
-  const amplified = (recipeId) => Boolean(sloops[recipeId]);
+  // Only buildings with Somersloop slots can be amplified (not Packagers).
+  const amplified = (recipeId) =>
+    Boolean(sloops[recipeId]) && (buildings[recipes[recipeId]?.buildingId]?.sloopSlots ?? 0) > 0;
   const outputMultiplier = (recipeId) => (amplified(recipeId) ? 2 : 1);
+  const basePower = (recipe) => recipe.powerMw ?? buildings[recipe.buildingId].powerMw;
+  // The solver works at 100% clock; overclocked machines use a bit more power
+  // per item, so allow for the worst case when planning generators.
+  const clockFactor = Math.pow(Math.max(1, maxClock), POWER_EXPONENT - 1);
 
   // LP variables: machines per recipe, then extraction per raw resource.
   const recipeList = [...usedRecipes.values()];
@@ -175,6 +212,22 @@ export function calculateProductionPlan({
     );
   });
   rawList.forEach((itemId, index) => (A[rowOf.get(itemId)][recipeList.length + index] = 1));
+
+  // Power use per machine (and per unit extracted), when generators are planned.
+  if (planPower) {
+    const powerRow = A[rowOf.get("power")];
+    recipeList.forEach((recipe, column) => {
+      if (recipe.generator) return;
+      const multiplier = outputMultiplier(recipe.id);
+      powerRow[column] -= basePower(recipe) * multiplier * multiplier * clockFactor;
+    });
+    rawList.forEach((itemId, index) => {
+      const extractor = extractorFor(itemId, minerId, purityId);
+      if (Number.isFinite(extractor.rate)) {
+        powerRow[recipeList.length + index] -= (extractor.powerMw / extractor.rate) * clockFactor;
+      }
+    });
+  }
 
   const cost = [
     ...recipeList.map(() => MACHINE_COST),
@@ -255,20 +308,27 @@ export function calculateProductionPlan({
       const exact = machinesFor.get(recipe.id);
       const building = buildings[recipe.buildingId];
       const multiplier = outputMultiplier(recipe.id);
-      const outputs = recipe.outputs.map((output) => ({
+      const allOutputs = recipe.outputs.map((output) => ({
         itemId: output.itemId,
         rate: output.rate * multiplier * exact,
       }));
-      const machines = allocateMachines(exact, maxClock, building.powerMw, multiplier * multiplier);
+      // Power isn't an item to show; generators report it as generatedMw.
+      const outputs = allOutputs.filter((output) => output.itemId !== "power");
+      const machines = recipe.generator
+        ? { ...allocateMachines(exact, maxClock, 0), powerMw: 0, shards: 0 }
+        : allocateMachines(exact, maxClock, basePower(recipe), multiplier * multiplier);
       return {
         id: recipe.id,
-        itemId: outputs[0].itemId,
+        generator: Boolean(recipe.generator),
+        generatedMw: recipe.generator ? building.generates * exact : 0,
+        // A generator's card shows its fuel (or the building, for geothermal).
+        itemId: outputs[0]?.itemId ?? recipe.inputs[0]?.itemId ?? recipe.buildingId,
         recipeId: recipe.id,
         recipeName: recipe.name,
         alt: recipe.alt,
         buildingId: building.id,
         buildingName: building.name,
-        rate: outputs[0].rate,
+        rate: outputs[0]?.rate ?? 0,
         outputs,
         inputs: recipe.inputs.map((input) => ({ itemId: input.itemId, rate: input.rate * exact })),
         amplified: amplified(recipe.id),
@@ -315,6 +375,7 @@ export function calculateProductionPlan({
   const flows = [];
   const excess = [];
   balance.forEach((entry) => {
+    if (entry.itemId === "power") return; // power is summarised separately
     const produced = entry.producers.reduce((total, p) => total + p.rate, 0);
     const used = entry.consumers.reduce((total, c) => total + c.rate, 0);
     const extra = produced - used;
@@ -342,10 +403,24 @@ export function calculateProductionPlan({
   });
 
   // Graph depth: longest path to a final output (back edges of loops ignored).
+  // Byproduct flows (e.g. water a Battery gives off, fed back to Sulfuric
+  // Acid) are left out so they don't pull suppliers to the wrong side,
+  // unless a step has nothing else going out.
+  const primaryItem = new Map([
+    ...nodes.map((node) => [node.id, node.outputs[0]?.itemId]),
+    ...rawInputs.map((raw) => [raw.id, raw.itemId]),
+  ]);
   const outgoing = new Map();
-  flows.forEach((flow) => {
+  const addOut = (flow) => {
     if (!outgoing.has(flow.from)) outgoing.set(flow.from, []);
     outgoing.get(flow.from).push(flow.to);
+  };
+  flows.forEach((flow) => {
+    if (primaryItem.get(flow.from) === flow.itemId) addOut(flow);
+  });
+  const onlyByproducts = new Set(flows.map((flow) => flow.from).filter((id) => !outgoing.has(id)));
+  flows.forEach((flow) => {
+    if (onlyByproducts.has(flow.from)) addOut(flow);
   });
   const depth = new Map();
   const onStack = new Set();
@@ -382,7 +457,7 @@ export function calculateProductionPlan({
   const recipeNames = new Map(nodes.map((node) => [node.id, node.recipeName]));
   const consumerName = (id) =>
     id.startsWith("output:") ? "Final output" : id.startsWith("excess:") ? "Excess" : recipeNames.get(id) ?? id;
-  const itemRows = [...balance.values()].map((entry) => ({
+  const itemRows = [...balance.values()].filter((entry) => entry.itemId !== "power").map((entry) => ({
     itemId: entry.itemId,
     raw: Boolean(items[entry.itemId]?.raw),
     produced: entry.produced,
@@ -393,6 +468,7 @@ export function calculateProductionPlan({
   const sum = (list, key) => list.reduce((total, entry) => total + entry[key], 0);
   const factoryPowerMw = sum(nodes, "powerMw");
   const extractionPowerMw = sum(rawInputs, "powerMw");
+  const generatedMw = sum(nodes, "generatedMw");
 
   return {
     targets: targetIds.map((itemId) => ({ itemId, rate: targetRates.get(itemId) })),
@@ -409,6 +485,9 @@ export function calculateProductionPlan({
     factoryPowerMw,
     extractionPowerMw,
     totalPowerMw: factoryPowerMw + extractionPowerMw,
+    // Only when generators are planned: what they produce, and the plants.
+    generatedMw,
+    generators: nodes.filter((node) => node.generator),
     powerShards: sum(nodes, "shards") + sum(rawInputs, "shards"),
     somersloops: sum(nodes, "sloops"),
     overloadedFlows: flows.filter((flow) => flow.lanes > 1).length,

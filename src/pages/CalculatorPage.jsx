@@ -4,15 +4,19 @@ import {
   beltTiers,
   craftableItems,
   defaultRecipeFor,
+  isFluid,
   items,
   miners,
   pipeTiers,
+  powerOptions,
   purities,
   recipes,
   recipesForItem,
 } from "../data/gameData";
 import { calculateProductionPlan } from "../logic/calculateProductionPlan";
 import Icon from "../components/Icon";
+import ItemPicker from "../components/ItemPicker";
+import SavedLibrary from "../components/SavedLibrary";
 import PlanResults from "../components/PlanResults";
 import {
   decodeState,
@@ -39,6 +43,7 @@ const DEFAULT_STATE = {
   freeWater: true,
   auto: false,
   unlocked: [],
+  power: "none",
 };
 
 const CLOCK_OPTIONS = [1, 1.5, 2, 2.5];
@@ -76,6 +81,7 @@ function normalizeState(raw) {
       : [],
     freeWater: raw.freeWater !== false,
     auto: raw.auto === true,
+    power: powerOptions.some((option) => option.id === raw.power) ? raw.power : "none",
     unlocked: Array.isArray(raw.unlocked)
       ? [...new Set(raw.unlocked.filter((id) => recipes[id]?.alt))]
       : [],
@@ -172,6 +178,7 @@ export default function CalculatorPage() {
         ),
         freeWater: state.freeWater,
         autoRecipes: state.auto,
+        powerSource: state.power,
         unlocked: Object.fromEntries(state.unlocked.map((id) => [id, true])),
       }),
     [state]
@@ -253,10 +260,13 @@ export default function CalculatorPage() {
   const sendToLayout = () => {
     navigate("/layout", {
       state: {
+        // Inputs/outputs let the layout planner build belt manifolds.
         importPlan: plan.nodes.map((node) => ({
           buildingId: node.buildingId,
           count: node.built,
           label: `${node.recipeName} @ ${formatNumber(node.clock * 100)}%`,
+          inputs: node.inputs.map(({ itemId, rate }) => ({ itemId, rate, fluid: isFluid(itemId) })),
+          outputs: node.outputs.map(({ itemId, rate }) => ({ itemId, rate, fluid: isFluid(itemId) })),
         })),
       },
     });
@@ -296,18 +306,12 @@ export default function CalculatorPage() {
                 const invalid = target.rate === "" || !(rate > 0);
                 return (
                   <div className="target-row" key={index}>
-                    <Icon id={target.itemId} size={26} />
-                    <select
-                      aria-label="Product"
+                    <ItemPicker
+                      label="Product"
                       value={target.itemId}
-                      onChange={(event) => updateTarget(index, { itemId: event.target.value })}
-                    >
-                      {craftableItems.map((entry) => (
-                        <option key={entry.id} value={entry.id}>
-                          {entry.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={craftableItems}
+                      onChange={(itemId) => updateTarget(index, { itemId })}
+                    />
                     <input
                       aria-label={maxMode ? "Ratio" : "Rate per minute"}
                       title={maxMode ? "Ratio" : "Rate per minute"}
@@ -354,18 +358,12 @@ export default function CalculatorPage() {
                   const invalid = entry.rate === "" || !(Number(entry.rate) >= 0);
                   return (
                     <div className="target-row" key={index}>
-                      <Icon id={entry.itemId} size={26} />
-                      <select
-                        aria-label="Resource"
+                      <ItemPicker
+                        label="Resource"
                         value={entry.itemId}
-                        onChange={(event) => updateResource(index, { itemId: event.target.value })}
-                      >
-                        {rawItems.map((raw) => (
-                          <option key={raw.id} value={raw.id}>
-                            {raw.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={rawItems}
+                        onChange={(itemId) => updateResource(index, { itemId })}
+                      />
                       <input
                         aria-label="Available per minute"
                         title={entry.itemId && items[entry.itemId].fluid ? "m³ per minute" : "Per minute"}
@@ -452,6 +450,19 @@ export default function CalculatorPage() {
                 {CLOCK_OPTIONS.map((clock) => (
                   <option key={clock} value={clock}>
                     {clock * 100}%{clock > 1 ? ` (${(clock - 1) / 0.5} shards each)` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Power the factory with
+              <select
+                value={state.power}
+                onChange={(event) => setState((s) => ({ ...s, power: event.target.value }))}
+              >
+                {powerOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
                   </option>
                 ))}
               </select>
@@ -604,6 +615,19 @@ export default function CalculatorPage() {
                   ))}
               </>
             )}
+          </section>
+
+          <section className="panel panel-saved">
+            <h2>Saved plans</h2>
+            <SavedLibrary
+              storageKey="sp-saved-plans"
+              noun="plan"
+              suggestedName={state.targets
+                .map((target) => `${target.rate} ${items[target.itemId]?.name ?? ""}`)
+                .join(" + ")}
+              getData={() => latestRef.current}
+              onLoad={(data) => setState(normalizeState(data))}
+            />
           </section>
         </aside>
 

@@ -1,5 +1,5 @@
 import { items } from "../data/gameData";
-import { formatItemRate, formatPercent } from "../utils/format";
+import { formatItemRate, formatNumber, formatPercent } from "../utils/format";
 import Icon from "./Icon";
 
 const itemName = (itemId) => items[itemId]?.name ?? itemId;
@@ -43,9 +43,17 @@ export default function ChainList({ plan }) {
               <div className="chain-body">
                 <div className="chain-head">
                   <strong>
-                    {step.built}× {step.kind === "extract" ? step.extractorName : step.buildingName}
+                    {step.built > 0 && `${step.built}× `}
+                    {step.kind === "extract"
+                      ? step.extractorId === "collected"
+                        ? `Collected (${step.extractorName})`
+                        : step.extractorName
+                      : step.buildingName}
                   </strong>
-                  {!isFullClock(step.clock) && <span className="flow-clock">{formatPercent(step.clock)}</span>}
+                  {step.built > 0 && !isFullClock(step.clock) && (
+                    <span className="flow-clock">{formatPercent(step.clock)}</span>
+                  )}
+                  {step.generator && <span className="power-ok">+{formatNumber(step.generatedMw)} MW</span>}
                   {step.amplified && <span className="flow-sloop">2× sloop</span>}
                   {step.alt && <span className="alt-badge">ALT</span>}
                 </div>
@@ -63,7 +71,7 @@ export default function ChainList({ plan }) {
                     ))}
                   </div>
                 )}
-                <div className="chain-row">
+                <div className="chain-row" hidden={sends.length === 0}>
                   <span className="chain-label">Sends</span>
                   <span className="chain-sends">
                     {sends

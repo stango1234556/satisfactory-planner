@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { items } from "../data/gameData";
-import { formatItemRate, formatPercent } from "../utils/format";
+import { formatItemRate, formatNumber, formatPercent } from "../utils/format";
 import Icon from "./Icon";
 
 // Card geometry (must match .flow-card in styles.css).
@@ -32,6 +32,15 @@ const BUILDING_COLORS = {
   assembler: "#3b82f6",
   manufacturer: "#a855f7",
   refinery: "#14b8a6",
+  blender: "#06b6d4",
+  packager: "#64748b",
+  particleAccelerator: "#e11d48",
+  converter: "#d946ef",
+  quantumEncoder: "#8b5cf6",
+  coalGenerator: "#4ade80",
+  fuelGenerator: "#4ade80",
+  nuclearPlant: "#4ade80",
+  geothermalGenerator: "#4ade80",
   extractor: "#eab308",
 };
 const OVERLOAD_COLOR = "#ef4444";
@@ -50,14 +59,16 @@ const isFullClock = (clock) => Math.abs(clock - 1) < 1e-6;
 function CardHeader({ data, name }) {
   return (
     <div className="flow-card-head">
-      <span className="flow-count">{data.built}×</span>
+      {data.built > 0 && <span className="flow-count">{data.built}×</span>}
       <span className="flow-building">{name}</span>
       {data.amplified && (
         <span className="flow-sloop" title="Somersloops fitted: 2× output">
           2×
         </span>
       )}
-      {!isFullClock(data.clock) && <span className="flow-clock">{formatPercent(data.clock)}</span>}
+      {data.built > 0 && !isFullClock(data.clock) && (
+        <span className="flow-clock">{formatPercent(data.clock)}</span>
+      )}
     </div>
   );
 }
@@ -79,7 +90,9 @@ function MachineNode({ data }) {
           <span className="flow-item-name">{data.recipeName}</span>
           {data.alt && <span className="alt-badge">ALT</span>}
         </div>
-        <div className="flow-card-rate">{outputText(data.outputs)}</div>
+        <div className={data.generator ? "flow-card-rate power-ok" : "flow-card-rate"}>
+          {data.generator ? `+${formatNumber(data.generatedMw)} MW` : outputText(data.outputs)}
+        </div>
       </div>
       <Handle type="source" position={Position.Right} className="rf-handle" />
     </div>

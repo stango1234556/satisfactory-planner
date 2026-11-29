@@ -1,14 +1,25 @@
-import { layoutBuildings } from "./layoutData";
+import { beltTiers, layoutBuildings, pipeTiers } from "./layoutData";
 
 // Layout items (all coordinates in meters; `floor` defaults to 0):
 //   { id, kind: "building", type, x, y, rot, label, floor }  x/y = top-left of footprint
-//   { id, kind: "belt" | "pipe", points: [[x, y], ...], tier, floor }
+//   { id, kind: "belt" | "pipe", points: [[x, y], ...], tier, floor, rate?, itemId? }
 //   { id, kind: "label", x, y, text, floor }
+//   { id, kind: "lift", x, y, floor, toFloor }  conveyor lift; x/y = centre
+// `rate` (items/min) on a belt is what it's meant to carry, for tier checks.
 
 export const newId = () => Math.random().toString(36).slice(2, 10);
 
 // Belts and pipes are both drawn as polylines.
 export const isLine = (item) => item.kind === "belt" || item.kind === "pipe";
+
+// Max throughput of a belt/pipe item's tier.
+export const lineCapacity = (item) => {
+  const tiers = item.kind === "pipe" ? pipeTiers : beltTiers;
+  return (tiers.find((t) => t.tier === item.tier) ?? tiers[0]).rate;
+};
+
+// A belt/pipe meant to carry more than its tier can.
+export const isOverloaded = (item) => isLine(item) && item.rate > 0 && item.rate > lineCapacity(item) + 1e-6;
 
 export const snapTo = (value, step) => Math.round(value / step) * step;
 
@@ -18,8 +29,12 @@ export function footprint(type, rot = 0) {
 }
 
 export const LABEL_SIZE = 2; // font size in meters
+export const LIFT_SIZE = 2; // conveyor lift footprint (meters)
 
 export function bounds(item) {
+  if (item.kind === "lift") {
+    return { x: item.x - LIFT_SIZE / 2, y: item.y - LIFT_SIZE / 2, w: LIFT_SIZE, h: LIFT_SIZE };
+  }
   if (item.kind === "building") {
     const [w, h] = footprint(item.type, item.rot);
     return { x: item.x, y: item.y, w, h };
@@ -72,7 +87,7 @@ export function rotateGroup(list) {
     if (isLine(item)) {
       return { ...item, points: item.points.map(turn) };
     }
-    if (item.kind === "label") {
+    if (item.kind === "label" || item.kind === "lift") {
       const [x, y] = turn([item.x, item.y]);
       return { ...item, x, y };
     }
@@ -87,6 +102,13 @@ export function rotateGroup(list) {
 // Floor an item is on (items saved before floors existed are on floor 0).
 export const floorOf = (item) => item.floor ?? 0;
 
+// Whether an item shows on floor `f`: lifts appear on both floors they link.
+export const onFloor = (item, f) =>
+  floorOf(item) === f || (item.kind === "lift" && item.toFloor === f);
+
+// Belt/pipe belongs to a port of something that can be connected to.
+const hasPorts = (item) => item.kind === "building" || item.kind === "lift";
+
 const SIDE_NORMALS = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
 const clean = (v) => Math.round(v * 1000) / 1000;
 
@@ -95,6 +117,8 @@ const clean = (v) => Math.round(v * 1000) / 1000;
  * [{ x, y, nx, ny, dir, kind }] where (nx, ny) points out of the building.
  */
 export function portsOf(item) {
+  // A lift has one belt connection in its centre, usable from either floor.
+  if (item.kind === "lift") return [{ x: clean(item.x), y: clean(item.y), nx: 0, ny: 0, dir: "in", kind: "belt" }];
   const def = layoutBuildings[item.type];
   if (!def?.ports?.length) return [];
   const [w, l] = def.size;
@@ -190,11 +214,13 @@ export function followBuildings(before, after) {
   const changed = new Map();
   after.forEach((it) => {
     const old = beforeById.get(it.id);
-    if (it.kind !== "building" || !old || old === it) return;
+    if (!hasPorts(it) || !old || old === it) return;
     if (old.x === it.x && old.y === it.y && old.rot === it.rot && floorOf(old) === floorOf(it)) return;
     changed.set(it.id, it);
+    // Lifts connect on two floors.
+    const floors = old.kind === "lift" ? [floorOf(old), old.toFloor] : [floorOf(old)];
     portsOf(old).forEach((port, index) =>
-      attached.set(`${floorOf(old)}:${pointKey([port.x, port.y])}`, { id: it.id, index })
+      floors.forEach((f) => attached.set(`${f}:${pointKey([port.x, port.y])}`, { id: it.id, index }))
     );
   });
   if (!attached.size) return after;
@@ -207,7 +233,7 @@ export function followBuildings(before, after) {
       const hit = attached.get(`${floorOf(it)}:${pointKey(end)}`);
       if (!hit) return;
       const building = changed.get(hit.id);
-      if (floorOf(building) !== floorOf(it)) return; // moved to another floor: detach
+      if (!onFloor(building, floorOf(it))) return; // moved to another floor: detach
       const port = portsOf(building)[hit.index];
       points = moveLineEnd(points, atStart, [port.x, port.y], [port.nx, port.ny]);
     });
@@ -223,38 +249,126 @@ export function beltLength(points) {
   return total;
 }
 
+const MANIFOLD = {
+  LANE: 6, // height of one input/output belt lane
+  MARGIN: 6, // belt run-in before the first machine / run-out after the last
+  GAP: 3, // between machines
+  ROW_GAP: 6, // between wrapped rows of the same recipe
+  MAX_PER_ROW: 10, // long rows wrap so one recipe doesn't stretch forever
+};
+
+// Lowest belt/pipe tier that can carry `rate` (the top tier if none can).
+const tierFor = (tiers, rate) => (tiers.find((t) => t.rate + 1e-6 >= rate) ?? tiers.at(-1)).tier;
+
+const line = (kind, points, rate, itemId) => ({
+  id: newId(),
+  kind,
+  points,
+  tier: tierFor(kind === "pipe" ? pipeTiers : beltTiers, rate),
+  rate,
+  itemId,
+});
+
 /**
- * Turns a calculator plan into rows of buildings: one labelled row per recipe,
- * placed below any existing content. Inputs face up, outputs face down.
+ * One row of `n` machines with a manifold, relative to (0, 0): an input lane
+ * per ingredient above the machines (belt + a splitter over each input port,
+ * or a pipe), and an output lane per product below (merger under each output
+ * port, or a pipe).
+ */
+function manifoldRow(entry, n) {
+  const { LANE, MARGIN, GAP } = MANIFOLD;
+  const [w, h] = footprint(entry.buildingId, 0);
+  const inputs = entry.inputs ?? [];
+  const outputs = entry.outputs ?? [];
+  const width = MARGIN * 2 + n * w + (n - 1) * GAP;
+  const machinesTop = inputs.length ? inputs.length * LANE + 2 : 0;
+  const outputsTop = machinesTop + h + 2;
+  const result = [];
+
+  const machines = Array.from({ length: n }, (_, i) => ({
+    id: newId(),
+    kind: "building",
+    type: entry.buildingId,
+    x: MARGIN + i * (w + GAP),
+    y: machinesTop,
+    rot: 0,
+    label: entry.label.split(" @ ")[0],
+  }));
+  result.push(...machines);
+  const machinePorts = machines.map(portsOf);
+  // The k-th solid ingredient uses the k-th belt input port, fluids the pipe ports.
+  const portFor = (ports, dir, fluid, index) =>
+    ports.filter((p) => p.dir === dir && p.kind === (fluid ? "pipe" : "belt"))[index];
+
+  const lanes = (list, dir) => {
+    const counters = { belt: 0, pipe: 0 };
+    list.forEach((flow, k) => {
+      const kind = flow.fluid ? "pipe" : "belt";
+      const index = counters[kind]++;
+      const laneY = dir === "in" ? k * LANE + LANE / 2 : outputsTop + k * LANE + LANE / 2;
+      const perMachine = flow.rate / entry.count;
+      const xs = [];
+      machines.forEach((_, mi) => {
+        const port = portFor(machinePorts[mi], dir, flow.fluid, index);
+        if (!port) return;
+        xs.push(port.x);
+        if (flow.fluid) {
+          const drop = dir === "in" ? [[port.x, laneY], [port.x, port.y]] : [[port.x, port.y], [port.x, laneY]];
+          result.push(line("pipe", drop, perMachine, flow.itemId));
+        } else if (dir === "in") {
+          result.push({ id: newId(), kind: "building", type: "splitter", x: port.x - 2, y: laneY - 2, rot: 0, label: "" });
+          result.push(line("belt", [[port.x, laneY + 2], [port.x, port.y]], perMachine, flow.itemId));
+        } else {
+          result.push({ id: newId(), kind: "building", type: "merger", x: port.x - 2, y: laneY - 2, rot: 0, label: "" });
+          result.push(line("belt", [[port.x, port.y], [port.x, laneY - 2]], perMachine, flow.itemId));
+        }
+      });
+      if (!xs.length) return;
+      const total = perMachine * xs.length;
+      const main =
+        dir === "in" ? [[0, laneY], [Math.max(...xs), laneY]] : [[Math.min(...xs), laneY], [width, laneY]];
+      result.push(line(kind, main, total, flow.itemId));
+    });
+  };
+  lanes(inputs, "in");
+  lanes(outputs, "out");
+
+  const height = outputs.length ? outputsTop + outputs.length * LANE : machinesTop + h;
+  return { items: result, width, height };
+}
+
+// A labelled block for one recipe: its machines in manifold rows.
+function planBlock(entry) {
+  const { MAX_PER_ROW, ROW_GAP } = MANIFOLD;
+  const items = [{ id: newId(), kind: "label", x: 0, y: LABEL_SIZE, text: `${entry.count}× ${entry.label}` }];
+  let y = LABEL_SIZE + 2;
+  let width = 0;
+  for (let placed = 0; placed < entry.count; placed += MAX_PER_ROW) {
+    const row = manifoldRow(entry, Math.min(MAX_PER_ROW, entry.count - placed));
+    items.push(...row.items.map((item) => translate(item, 0, y)));
+    y += row.height + ROW_GAP;
+    width = Math.max(width, row.width);
+  }
+  return { items, width, height: y - ROW_GAP };
+}
+
+/**
+ * Turns a calculator plan into labelled blocks, one per recipe, each with
+ * belt/pipe manifolds feeding its machines, placed below any existing content.
  */
 export function arrangePlan(entries, existing) {
-  const GAP = 2;
-  const ROW_GAP = 8;
+  const ROW_GAP = 10;
   const COLUMN_GAP = 16;
-  const MAX_PER_ROW = 10; // long rows wrap so one recipe doesn't stretch forever
   const TARGET_ASPECT = 1.6; // roughly the shape of the canvas
   const existingBox = unionBounds(existing);
   const top = existingBox ? Math.ceil(existingBox.y + existingBox.h + 16) : 0;
   const left = existingBox ? Math.floor(existingBox.x) : 0;
 
-  // One block per recipe: a label, then its buildings in rows of up to 10.
   // Deepest ingredients first so the layout reads like the chain.
   const blocks = [...entries]
     .reverse()
-    .filter((entry) => entry.count > 0)
-    .map((entry) => {
-      const [w, h] = footprint(entry.buildingId, 0);
-      const perRow = Math.min(entry.count, MAX_PER_ROW);
-      const rows = Math.ceil(entry.count / perRow);
-      return {
-        entry,
-        w,
-        h,
-        perRow,
-        width: perRow * w + (perRow - 1) * GAP,
-        height: LABEL_SIZE + 2 + rows * h + (rows - 1) * GAP,
-      };
-    });
+    .filter((entry) => entry.count > 0 && layoutBuildings[entry.buildingId])
+    .map(planBlock);
   if (!blocks.length) return [];
 
   // Split the blocks into side-by-side columns so the result isn't one very
@@ -274,19 +388,7 @@ export function arrangePlan(entries, existing) {
       y = top;
       columnWidth = 0;
     }
-    const { entry, w, h, perRow } = block;
-    result.push({ id: newId(), kind: "label", x, y: y + LABEL_SIZE, text: `${entry.count}× ${entry.label}` });
-    for (let i = 0; i < entry.count; i++) {
-      result.push({
-        id: newId(),
-        kind: "building",
-        type: entry.buildingId,
-        x: x + (i % perRow) * (w + GAP),
-        y: y + LABEL_SIZE + 2 + Math.floor(i / perRow) * (h + GAP),
-        rot: 0,
-        label: entry.label.split(" @ ")[0],
-      });
-    }
+    result.push(...block.items.map((item) => translate(item, x, y)));
     y += block.height + ROW_GAP;
     columnWidth = Math.max(columnWidth, block.width);
   });
