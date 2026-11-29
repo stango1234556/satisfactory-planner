@@ -1,19 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import Icon from "../components/Icon";
 import LayoutCanvas from "../layout/LayoutCanvas";
 import { useHistory } from "../layout/useHistory";
-import { beltTiers, categories, FOUNDATION, layoutBuildings, MAX_FLOOR, SNAP_OPTIONS } from "../layout/layoutData";
+import {
+  beltTiers,
+  categories,
+  FOUNDATION,
+  layoutBuildings,
+  MAX_FLOOR,
+  pipeTiers,
+  SNAP_OPTIONS,
+} from "../layout/layoutData";
 import {
   arrangePlan,
   beltLength,
   floorOf,
+  followBuildings,
+  isLine,
   newId,
   rotateGroup,
   snapTo,
   translate,
   unionBounds,
 } from "../layout/geometry";
-import { decodeState, encodeState, formatNumber, readStorage, writeStorage } from "../utils/format";
+import { decodeState, encodeState, formatNumber, readSaved, writeSaved } from "../utils/format";
 
 const STORAGE_KEY = "sp-layout";
 
@@ -21,6 +32,7 @@ const TOOLS = [
   { id: "select", label: "Select", key: "V" },
   { id: "pan", label: "Pan", key: "H" },
   { id: "belt", label: "Belt", key: "B" },
+  { id: "pipe", label: "Pipe", key: "P" },
   { id: "label", label: "Label", key: "T" },
 ];
 
@@ -30,7 +42,8 @@ const SHORTCUTS = [
   ["Drag", "Move · drag empty space to box-select"],
   ["Shift+click", "Add/remove from selection"],
   ["Space+drag / right-drag", "Pan · scroll to zoom"],
-  ["B, then click", "Draw belt · snaps to ports · double-click or Enter to finish"],
+  ["B / P, then click", "Draw belt / pipe · snaps to ports · double-click or Enter to finish"],
+  ["Move a building", "Attached belts and pipes follow"],
   ["PgUp / PgDn", "Move selection up / down a floor"],
   ["[ / ]", "View floor below / above"],
   ["Ctrl+C / V / D", "Copy / paste at cursor / duplicate"],
@@ -44,7 +57,13 @@ const SHORTCUTS = [
 function isValidItem(item) {
   if (!item || typeof item.id !== "string") return false;
   if (item.kind === "building") return Boolean(layoutBuildings[item.type]);
-  if (item.kind === "belt") return Array.isArray(item.points) && item.points.length >= 2;
+  if (isLine(item)) {
+    return (
+      Array.isArray(item.points) &&
+      item.points.length >= 2 &&
+      item.points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+    );
+  }
   return item.kind === "label";
 }
 
@@ -58,7 +77,7 @@ function cleanItems(list) {
 }
 
 function loadInitialItems(location) {
-  let loaded = readStorage(STORAGE_KEY)?.items;
+  let loaded = readSaved(STORAGE_KEY)?.items;
   if (location.hash.startsWith("#layout=")) {
     loaded = decodeState(location.hash.slice(8))?.items ?? loaded;
   }
@@ -88,6 +107,7 @@ export default function LayoutPlannerPage() {
   const [ghostRot, setGhostRot] = useState(0);
   const [snap, setSnap] = useState(1);
   const [beltTier, setBeltTier] = useState(1);
+  const [pipeTier, setPipeTier] = useState(1);
   const [beltDraft, setBeltDraft] = useState(null);
   const [fitRequest, setFitRequest] = useState(() =>
     location.state?.importPlan || location.hash ? 1 : 0
@@ -100,7 +120,7 @@ export default function LayoutPlannerPage() {
   const exportRef = useRef(null);
 
   // One-shot inputs (calculator import, share link) are consumed on load so a
-  // refresh doesn't import them again; the result is already in localStorage.
+  // later visit doesn't import them again; the result is already saved.
   const consumedRef = useRef(false);
   useEffect(() => {
     if (consumedRef.current) return;
@@ -110,7 +130,7 @@ export default function LayoutPlannerPage() {
     }
   }, [location, navigate]);
 
-  useEffect(() => writeStorage(STORAGE_KEY, { items }), [items]);
+  useEffect(() => writeSaved(STORAGE_KEY, { items }), [items]);
 
   const flash = (message) => {
     setNotice(message);
@@ -119,16 +139,19 @@ export default function LayoutPlannerPage() {
 
   const selectedItems = items.filter((it) => selectedIds.has(it.id));
 
+  // Belts/pipes attached to buildings that moved or rotated follow them.
   const replaceItems = (updated) => {
     const map = new Map(updated.map((it) => [it.id, it]));
-    history.commit(items.map((it) => map.get(it.id) ?? it));
+    history.commit(followBuildings(items, items.map((it) => map.get(it.id) ?? it)));
   };
 
   const updateItem = (id, patch) => replaceItems([{ ...items.find((it) => it.id === id), ...patch }]);
 
   const finishBelt = () => {
     if (beltDraft?.length >= 2) {
-      history.commit([...items, { id: newId(), kind: "belt", points: beltDraft, tier: beltTier }]);
+      const kind = tool === "pipe" ? "pipe" : "belt";
+      const tier = kind === "pipe" ? pipeTier : beltTier;
+      history.commit([...items, { id: newId(), kind, points: beltDraft, tier, floor }]);
     }
     setBeltDraft(null);
   };
@@ -252,6 +275,7 @@ export default function LayoutPlannerPage() {
       "]": !ctrl && (() => setFloor(floor + 1)),
       h: !ctrl && (() => setTool("pan")),
       b: !ctrl && (() => setTool("belt")),
+      p: !ctrl && (() => setTool("pipe")),
       t: !ctrl && (() => setTool("label")),
       r: !ctrl && rotateSelected,
       f: !ctrl && (() => setFitRequest((n) => n + 1)),
@@ -294,15 +318,17 @@ export default function LayoutPlannerPage() {
     (sum, it) => sum - Math.min(0, layoutBuildings[it.type].powerMw),
     0
   );
-  const totalBelt = items
-    .filter((it) => it.kind === "belt")
-    .reduce((sum, it) => sum + beltLength(it.points), 0);
+  const lineLength = (kind) =>
+    items.filter((it) => it.kind === kind).reduce((sum, it) => sum + beltLength(it.points), 0);
+  const totalBelt = lineLength("belt");
+  const totalPipe = lineLength("pipe");
   const area = unionBounds(items);
   const floorCounts = new Map();
   items.forEach((it) => floorCounts.set(floorOf(it), (floorCounts.get(floorOf(it)) || 0) + 1));
 
   const single = selectedItems.length === 1 ? selectedItems[0] : null;
   const selectedBelts = selectedItems.filter((it) => it.kind === "belt");
+  const selectedPipes = selectedItems.filter((it) => it.kind === "pipe");
 
   return (
     <main className="layout-page">
@@ -320,30 +346,49 @@ export default function LayoutPlannerPage() {
           ))}
         </div>
 
-        <label className="inline">
-          Snap
-          <select value={snap} onChange={(e) => setSnap(Number(e.target.value))}>
-            {SNAP_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="inline">
-          Belt
-          <select value={beltTier} onChange={(e) => setBeltTier(Number(e.target.value))}>
-            {beltTiers.map((t) => (
-              <option key={t.tier} value={t.tier}>
-                {t.name} ({t.rate}/min)
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* Belt/pipe tiers only matter while drawing them; otherwise show snap. */}
+        {tool === "belt" ? (
+          <label className="inline">
+            Belt
+            <select value={beltTier} onChange={(e) => setBeltTier(Number(e.target.value))}>
+              {beltTiers.map((t) => (
+                <option key={t.tier} value={t.tier}>
+                  {t.name} ({t.rate}/min)
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : tool === "pipe" ? (
+          <label className="inline">
+            Pipe
+            <select value={pipeTier} onChange={(e) => setPipeTier(Number(e.target.value))}>
+              {pipeTiers.map((t) => (
+                <option key={t.tier} value={t.tier}>
+                  {t.name} ({t.rate} m³/min)
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="inline">
+            Snap
+            <select value={snap} onChange={(e) => setSnap(Number(e.target.value))}>
+              {SNAP_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="lp-toolbar-group lp-floor">
-          <button onClick={() => setFloor(floor - 1)} disabled={floor === 0} title="Floor below ([)">
+          <button
+            onClick={() => setFloor(floor - 1)}
+            disabled={floor === 0}
+            title="Floor below ([)"
+            aria-label="Floor below"
+          >
             ▼
           </button>
           <select aria-label="Floor" value={floor} onChange={(e) => setFloor(Number(e.target.value))}>
@@ -354,26 +399,41 @@ export default function LayoutPlannerPage() {
               </option>
             ))}
           </select>
-          <button onClick={() => setFloor(floor + 1)} disabled={floor === MAX_FLOOR} title="Floor above (])">
+          <button
+            onClick={() => setFloor(floor + 1)}
+            disabled={floor === MAX_FLOOR}
+            title="Floor above (])"
+            aria-label="Floor above"
+          >
             ▲
           </button>
         </div>
 
         <div className="lp-toolbar-group">
           <button onClick={history.undo} disabled={!history.canUndo} title="Undo (Ctrl+Z)">
-            ↶
+            Undo
           </button>
           <button onClick={history.redo} disabled={!history.canRedo} title="Redo (Ctrl+Y)">
-            ↷
+            Redo
           </button>
-          <button onClick={rotateSelected} title="Rotate (R)">
-            ⟳ Rotate
-          </button>
-          <button onClick={duplicate} disabled={!selectedIds.size} title="Duplicate (Ctrl+D)">
-            Duplicate
+          <button
+            onClick={rotateSelected}
+            disabled={!selectedIds.size && !tool.startsWith("place:")}
+            title="Rotate (R)"
+          >
+            Rotate
           </button>
           <button onClick={deleteSelected} disabled={!selectedIds.size} title="Delete (Del)">
             Delete
+          </button>
+          {/* Wide screens have this in the Inspector instead. */}
+          <button
+            className="narrow-only"
+            onClick={duplicate}
+            disabled={!selectedIds.size}
+            title="Duplicate (Ctrl+D)"
+          >
+            Duplicate
           </button>
           <button onClick={() => setFitRequest((n) => n + 1)} title="Fit view (F)">
             Fit
@@ -381,12 +441,18 @@ export default function LayoutPlannerPage() {
         </div>
 
         <div className="lp-toolbar-group end">
-          <button onClick={shareLink}>Share link</button>
-          <button onClick={exportPng} title="Download the current floor as an image">
-            PNG
+          <button onClick={shareLink} title="Copy a link to this layout">
+            Share link
           </button>
-          <button onClick={exportJson}>Export</button>
-          <button onClick={() => fileInputRef.current.click()}>Import</button>
+          <button onClick={exportPng} title="Download the current floor as a PNG image">
+            Save image
+          </button>
+          <button onClick={exportJson} title="Download the layout as a file you can import later">
+            Export
+          </button>
+          <button onClick={() => fileInputRef.current.click()} title="Load a layout file">
+            Import
+          </button>
           <button onClick={clearAll} className="danger">
             Clear
           </button>
@@ -415,7 +481,7 @@ export default function LayoutPlannerPage() {
                   className={tool === `place:${type}` ? "lp-palette-item active" : "lp-palette-item"}
                   onClick={() => setTool(`place:${type}`)}
                 >
-                  <span className="swatch" style={{ background: category.color }} />
+                  <Icon id={type} size={26} />
                   <span>{def.name}</span>
                   <span className="muted">
                     {def.size[0]}×{def.size[1]}
@@ -424,7 +490,7 @@ export default function LayoutPlannerPage() {
               ))}
           </div>
         ))}
-        <p className="muted">Sizes in meters (1 foundation = 8 m). Footprints are approximate.</p>
+        <p className="muted">Sizes in meters (1 foundation = 8 m), from the game wiki.</p>
       </aside>
 
       <LayoutCanvas
@@ -439,6 +505,7 @@ export default function LayoutPlannerPage() {
         ghostRot={ghostRot}
         snap={snap}
         beltTier={beltTier}
+        pipeTier={pipeTier}
         beltDraft={beltDraft}
         setBeltDraft={setBeltDraft}
         finishBelt={finishBelt}
@@ -482,11 +549,29 @@ export default function LayoutPlannerPage() {
             </div>
           )}
 
-          {single?.kind === "belt" && (
+          {single && isLine(single) && (
             <div className="inspector">
-              <strong>Conveyor Belt</strong>
+              <strong>{single.kind === "pipe" ? "Pipeline" : "Conveyor Belt"}</strong>
               <span className="muted">{formatNumber(beltLength(single.points))} m long</span>
             </div>
+          )}
+
+          {selectedPipes.length > 0 && (
+            <label>
+              Pipe tier
+              <select
+                value={selectedPipes[0].tier}
+                onChange={(e) =>
+                  replaceItems(selectedPipes.map((it) => ({ ...it, tier: Number(e.target.value) })))
+                }
+              >
+                {pipeTiers.map((t) => (
+                  <option key={t.tier} value={t.tier}>
+                    {t.name} ({t.rate} m³/min)
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
 
           {selectedBelts.length > 0 && (
@@ -513,6 +598,16 @@ export default function LayoutPlannerPage() {
 
           {selectedItems.length > 0 && (
             <div className="inspector-row">
+              <button onClick={duplicate} title="Duplicate (Ctrl+D)">
+                Duplicate
+              </button>
+              <button onClick={deleteSelected} title="Delete (Del)">
+                Delete
+              </button>
+            </div>
+          )}
+          {selectedItems.length > 0 && (
+            <div className="inspector-row">
               <button onClick={() => moveSelectionToFloor(-1)} disabled={floor === 0}>
                 ▼ Floor down
               </button>
@@ -536,6 +631,12 @@ export default function LayoutPlannerPage() {
             )}
             <dt>Belts</dt>
             <dd>{formatNumber(totalBelt)} m</dd>
+            {totalPipe > 0 && (
+              <>
+                <dt>Pipes</dt>
+                <dd>{formatNumber(totalPipe)} m</dd>
+              </>
+            )}
             {floorCounts.size > 1 && (
               <>
                 <dt>Floors used</dt>

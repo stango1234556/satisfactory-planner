@@ -1,12 +1,28 @@
 import { useState } from "react";
 import { isFluid, items } from "../data/gameData";
 import { formatItemRate, formatNumber, formatPercent } from "../utils/format";
+import ChainList from "./ChainList";
+import Icon from "./Icon";
 import ProductionGraph from "./ProductionGraph";
 
 const itemName = (itemId) => items[itemId]?.name ?? itemId;
 
+// Icon + name, for table cells.
+function Named({ id, children }) {
+  return (
+    <span className="named">
+      <Icon id={id} size={22} />
+      <span>{children}</span>
+    </span>
+  );
+}
+
+// Phones get the list view first; the graph is hard to read that small.
+const prefersList = () =>
+  typeof window !== "undefined" && window.matchMedia?.("(max-width: 700px)").matches;
+
 const TABS = [
-  { id: "graph", label: "Graph" },
+  { id: "graph", label: "Chain" },
   { id: "production", label: "Production" },
   { id: "items", label: "Items" },
   { id: "resources", label: "Resources" },
@@ -46,17 +62,21 @@ function ProductionTable({ plan, onToggleSloop }) {
               <th>Output</th>
               <th>Inputs</th>
               <th className="num">Power</th>
-              <th>Somersloops</th>
+              <th title="Somersloops: fill every slot for 2× output and 4× power">Sloops</th>
             </tr>
           </thead>
           <tbody>
             {plan.nodes.map((node) => (
               <tr key={node.id}>
                 <td>
-                  {node.recipeName}
-                  {node.alt && <span className="alt-badge">ALT</span>}
+                  <Named id={node.itemId}>
+                    {node.recipeName}
+                    {node.alt && <span className="alt-badge">ALT</span>}
+                  </Named>
                 </td>
-                <td>{node.buildingName}</td>
+                <td>
+                  <Named id={node.buildingId}>{node.buildingName}</Named>
+                </td>
                 <td className="num">
                   <strong>{node.built}</strong>
                   <span className="muted"> ({formatNumber(node.machineCount)})</span>
@@ -110,8 +130,10 @@ function ItemsTable({ plan }) {
             {plan.itemRows.map((row) => (
               <tr key={row.itemId}>
                 <td>
-                  {itemName(row.itemId)}
-                  {row.raw && <span className="raw-badge">RAW</span>}
+                  <Named id={row.itemId}>
+                    {itemName(row.itemId)}
+                    {row.raw && <span className="raw-badge">RAW</span>}
+                  </Named>
                 </td>
                 <td className="num">{formatItemRate(row.produced, row.itemId)}</td>
                 <td>
@@ -149,7 +171,9 @@ function ResourcesTable({ plan }) {
           <tbody>
             {plan.rawInputs.map((input) => (
               <tr key={input.id}>
-                <td>{itemName(input.itemId)}</td>
+                <td>
+                  <Named id={input.itemId}>{itemName(input.itemId)}</Named>
+                </td>
                 <td className="num">{formatItemRate(input.rate, input.itemId)}</td>
                 {maxMode && (
                   <td className="num">
@@ -162,7 +186,9 @@ function ResourcesTable({ plan }) {
                     )}
                   </td>
                 )}
-                <td>{input.extractorName}</td>
+                <td>
+                  <Named id={input.extractorId}>{input.extractorName}</Named>
+                </td>
                 <td className="num">
                   <strong>{input.built}</strong>
                   <span className="muted"> ({formatNumber(input.machineCount)})</span>
@@ -191,6 +217,7 @@ function BuildCost({ plan }) {
       <div className="chip-list">
         {plan.buildingTotals.map((building) => (
           <span key={building.id} className="chip">
+            <Icon id={building.id} size={22} />
             <strong>{building.count}</strong> {building.name}
           </span>
         ))}
@@ -207,7 +234,9 @@ function BuildCost({ plan }) {
           <tbody>
             {plan.buildCost.map((cost) => (
               <tr key={cost.itemId}>
-                <td>{itemName(cost.itemId)}</td>
+                <td>
+                  <Named id={cost.itemId}>{itemName(cost.itemId)}</Named>
+                </td>
                 <td className="num">{formatNumber(cost.amount)}</td>
               </tr>
             ))}
@@ -223,6 +252,7 @@ function BuildCost({ plan }) {
 
 export default function PlanResults({ plan, onToggleSloop }) {
   const [tab, setTab] = useState("graph");
+  const [chainView, setChainView] = useState(() => (prefersList() ? "list" : "graph"));
   const buildingCount = plan.buildingTotals.reduce((sum, b) => sum + b.count, 0);
   const extractorCount = plan.rawInputs.reduce((sum, input) => sum + input.built, 0);
   const solidRaw = plan.rawInputs.filter((input) => !isFluid(input.itemId));
@@ -250,15 +280,19 @@ export default function PlanResults({ plan, onToggleSloop }) {
           <strong>{formatNumber(total(solidRaw))}/min</strong>
           <span className="muted">
             {fluidRaw.length > 0 && `+ ${formatNumber(total(fluidRaw))} m³/min fluids · `}
-            {plan.rawInputs.length} types
+            {plan.rawInputs.length} {plan.rawInputs.length === 1 ? "type" : "types"}
           </span>
         </div>
         <div>
-          <span className="label">Shards · Sloops</span>
-          <strong>
-            {plan.powerShards} · {plan.somersloops}
+          <span className="label">Power Shards</span>
+          <strong className="named">
+            <Icon id="powerShard" size={24} />
+            {plan.powerShards}
           </strong>
-          <span className="muted">power shards · somersloops</span>
+          <span className="muted named">
+            <Icon id="somersloop" size={16} />
+            {plan.somersloops} Somersloop{plan.somersloops === 1 ? "" : "s"}
+          </span>
         </div>
       </div>
 
@@ -273,10 +307,12 @@ export default function PlanResults({ plan, onToggleSloop }) {
 
       {plan.excess.length > 0 && (
         <div className="notice">
-          <strong>Leftover byproducts:</strong>{" "}
+          <strong>Leftover:</strong>{" "}
           {plan.excess.map((entry) => `${formatItemRate(entry.rate, entry.itemId)} ${itemName(entry.itemId)}`).join(", ")}
-. Sink them, store them, or add a product that uses them (e.g. Petroleum Coke, or Fuel with the
-          Residual Fuel recipe, uses Heavy Oil Residue) and the calculator will use them up first.
+          .{" "}
+          <span className="muted">
+            Sink or store it, or add a product that uses it (e.g. Petroleum Coke) and it&apos;ll be used up first.
+          </span>
         </div>
       )}
 
@@ -296,7 +332,27 @@ export default function PlanResults({ plan, onToggleSloop }) {
           ))}
         </div>
 
-        {tab === "graph" && <ProductionGraph plan={plan} />}
+        {tab === "graph" && (
+          <>
+            <div className="view-switch" role="radiogroup" aria-label="Chain view">
+              {[
+                ["graph", "Graph"],
+                ["list", "List"],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={chainView === id}
+                  className={chainView === id ? "active" : undefined}
+                  onClick={() => setChainView(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {chainView === "graph" ? <ProductionGraph plan={plan} /> : <ChainList plan={plan} />}
+          </>
+        )}
         {tab === "production" && <ProductionTable plan={plan} onToggleSloop={onToggleSloop} />}
         {tab === "items" && <ItemsTable plan={plan} />}
         {tab === "resources" && <ResourcesTable plan={plan} />}

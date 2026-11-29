@@ -69,8 +69,8 @@ export const layoutBuildings = dict({
     category: "logistics",
     ports: [...port("top", "in"), ...port("left", "in"), ...port("right", "in"), ...port("bottom", "out")],
   },
-  storageContainer: { name: "Storage Container", size: [5, 10], powerMw: 0, category: "storage", ports: inOut(1) },
-  industrialStorage: { name: "Industrial Storage", size: [10, 10], powerMw: 0, category: "storage", ports: inOut(2, 2) },
+  storageContainer: { name: "Storage Container", size: [5, 11], powerMw: 0, category: "storage", ports: inOut(1) },
+  industrialStorage: { name: "Industrial Storage", size: [5, 11], powerMw: 0, category: "storage", ports: inOut(2, 2) },
   awesomeSink: { name: "AWESOME Sink", size: [16, 13], powerMw: 30, category: "storage", ports: port("top", "in") },
   coalGenerator: {
     name: "Coal Generator",
@@ -93,6 +93,11 @@ export const beltTiers = [
   { tier: 4, name: "Mk.4", rate: 480, color: "#f472b6" },
   { tier: 5, name: "Mk.5", rate: 780, color: "#fb923c" },
   { tier: 6, name: "Mk.6", rate: 1200, color: "#e879f9" },
+];
+
+export const pipeTiers = [
+  { tier: 1, name: "Mk.1", rate: 300, color: "#2dd4bf" },
+  { tier: 2, name: "Mk.2", rate: 600, color: "#60a5fa" },
 ];
 
 export const SNAP_OPTIONS = [

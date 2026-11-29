@@ -42,19 +42,14 @@ export function decodeState(text) {
   }
 }
 
-export function readStorage(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+// Work is kept in memory only: it survives moving between pages inside the
+// site, but a page refresh starts everything fresh.
+const memory = new Map();
+
+export function readSaved(key) {
+  return memory.get(key) ?? null;
 }
 
-export function writeStorage(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage full or blocked; nothing else to do.
-  }
+export function writeSaved(key, value) {
+  memory.set(key, value);
 }

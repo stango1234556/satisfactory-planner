@@ -5,22 +5,26 @@ import {
   extractors,
   isFluid,
   items,
+  mapTotals,
   miners,
   pipeTiers,
   POWER_EXPONENT,
   purities,
   recipes,
+  recipesForItem,
 } from "../data/gameData";
 import { ceilCount } from "../utils/format";
 import { solveCoveringLP, solvePackingLP } from "./simplex";
 
 const EPS = 1e-7;
 
-// Solver costs: raw resources dominate; water is plentiful so it is cheap;
+// Solver costs: raw resources dominate, weighted by how scarce they are on
+// the map (iron ore = 1, caterium ≈ 6); water is plentiful so it is cheap;
 // machines cost a little so the solver never runs recipes it doesn't need.
-const RAW_COST = 1;
 const WATER_COST = 0.05;
 const MACHINE_COST = 1e-3;
+const rawCost = (itemId) =>
+  itemId === "water" ? WATER_COST : mapTotals.ironOre / (mapTotals[itemId] ?? mapTotals.ironOre);
 
 // Splits `exact` machines' worth of work into whole buildings that run at
 // most `maxClock` (1 = 100%), all sharing the same clock speed.
@@ -78,6 +82,10 @@ export function transportFor(itemId, rate, beltTier = 6, pipeTier = 2) {
  * - mode: "rates" makes exactly the target rates. "max" treats target rates
  *   as a ratio and makes as much as possible from `resourceLimits`
  *   ({ [rawItemId]: perMinute }); water is unlimited when `freeWater`.
+ * - autoRecipes: let the solver pick from all standard recipes plus the
+ *   alternates in `unlocked` ({ [recipeId]: true }) instead of using
+ *   `recipeChoices`. It minimizes scarcity-weighted resources (rates mode)
+ *   or maximizes output (max mode).
  *
  * The chosen recipes are balanced with a linear program, so byproducts
  * (e.g. Heavy Oil Residue from Plastic) are used before more is made, and
@@ -95,13 +103,24 @@ export function calculateProductionPlan({
   mode = "rates",
   resourceLimits = {},
   freeWater = true,
+  autoRecipes = false,
+  unlocked = {},
 }) {
   const getRecipe = (itemId) => {
     const chosen = recipes[recipeChoices[itemId]];
     if (chosen?.outputs.some((output) => output.itemId === itemId)) return chosen;
     return defaultRecipeFor(itemId);
   };
-  const isRaw = (itemId) => Boolean(items[itemId]?.raw) || !getRecipe(itemId);
+  // Recipes the solver may use for an item: just the chosen one, or (with
+  // autoRecipes) every standard recipe plus the unlocked alternates.
+  const allowedRecipes = (itemId) => {
+    if (!autoRecipes) {
+      const recipe = getRecipe(itemId);
+      return recipe ? [recipe] : [];
+    }
+    return recipesForItem(itemId).filter((recipe) => !recipe.alt || unlocked[recipe.id]);
+  };
+  const isRaw = (itemId) => Boolean(items[itemId]?.raw) || allowedRecipes(itemId).length === 0;
 
   // Merge duplicate targets and drop invalid ones.
   const targetRates = new Map();
@@ -113,7 +132,7 @@ export function calculateProductionPlan({
   });
   const targetIds = [...targetRates.keys()];
 
-  // Collect the recipes the chain can use: the chosen recipe for every
+  // Collect the recipes the chain can use: the allowed recipes for every
   // item that has to be made, following inputs down to raw resources.
   const chainItems = []; // items that need a recipe, in discovery order
   const usedRecipes = new Map();
@@ -125,12 +144,14 @@ export function calculateProductionPlan({
     seen.add(itemId);
     if (isRaw(itemId)) continue;
     chainItems.push(itemId);
-    const recipe = getRecipe(itemId);
-    usedRecipes.set(recipe.id, recipe);
-    [...recipe.inputs].reverse().forEach((input) => stack.push(input.itemId));
+    allowedRecipes(itemId).forEach((recipe) => {
+      usedRecipes.set(recipe.id, recipe);
+      [...recipe.inputs].reverse().forEach((input) => stack.push(input.itemId));
+    });
   }
 
-  const chainInfo = () => chainItems.map((itemId) => ({ itemId, recipeId: getRecipe(itemId).id }));
+  const chainInfo = () =>
+    chainItems.map((itemId) => ({ itemId, recipeId: autoRecipes ? null : getRecipe(itemId).id }));
   const amplified = (recipeId) => Boolean(sloops[recipeId]);
   const outputMultiplier = (recipeId) => (amplified(recipeId) ? 2 : 1);
 
@@ -157,7 +178,7 @@ export function calculateProductionPlan({
 
   const cost = [
     ...recipeList.map(() => MACHINE_COST),
-    ...rawList.map((itemId) => (itemId === "water" ? WATER_COST : RAW_COST)),
+    ...rawList.map(rawCost),
   ];
   const demand = itemList.map((itemId) => targetRates.get(itemId) || 0);
 
@@ -200,7 +221,7 @@ export function calculateProductionPlan({
     // Tiny penalties keep machines and extraction to what's needed.
     const gain = [
       ...recipeList.map(() => -1e-6),
-      ...available.map((itemId) => (itemId === "water" ? -1e-9 : -1e-7)),
+      ...available.map((itemId) => -1e-7 * rawCost(itemId)),
       1,
     ];
     const result = solvePackingLP(rows, gain, limits);

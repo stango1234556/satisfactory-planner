@@ -78,7 +78,7 @@ export const buildings = dict({
     id: "smelter",
     name: "Smelter",
     powerMw: 4,
-    size: [6, 9],
+    size: [5, 10],
     sloopSlots: 1,
     buildCost: [["ironRod", 5], ["wire", 8]],
   },
@@ -86,7 +86,7 @@ export const buildings = dict({
     id: "foundry",
     name: "Foundry",
     powerMw: 16,
-    size: [10, 9],
+    size: [10, 10],
     sloopSlots: 2,
     buildCost: [["modularFrame", 10], ["rotor", 10], ["concrete", 20]],
   },
@@ -102,7 +102,7 @@ export const buildings = dict({
     id: "assembler",
     name: "Assembler",
     powerMw: 15,
-    size: [10, 15],
+    size: [9, 16],
     sloopSlots: 2,
     buildCost: [["reinforcedIronPlate", 8], ["rotor", 4], ["cable", 10]],
   },
@@ -112,7 +112,7 @@ export const buildings = dict({
     powerMw: 55,
     size: [18, 20],
     sloopSlots: 4,
-    buildCost: [["motor", 5], ["heavyModularFrame", 10], ["cable", 50], ["plastic", 50]],
+    buildCost: [["motor", 10], ["modularFrame", 20], ["plastic", 50], ["cable", 50]],
   },
   refinery: {
     id: "refinery",
@@ -151,6 +151,19 @@ export const extractors = dict({
     size: [20, 19.5],
     buildCost: [["copperSheet", 20], ["reinforcedIronPlate", 10], ["rotor", 10]],
   },
+});
+
+// Total extraction available on the whole map per minute (every node at
+// Miner Mk.3 / 250%, per the wiki's Resource Node page). Only used as
+// relative scarcity when the calculator chooses between recipes.
+export const mapTotals = dict({
+  ironOre: 92100,
+  copperOre: 36900,
+  limestone: 69300,
+  coal: 42300,
+  cateriumOre: 15000,
+  rawQuartz: 13500,
+  crudeOil: 12600,
 });
 
 export const purities = dict({

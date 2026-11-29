@@ -12,14 +12,15 @@ import {
   recipesForItem,
 } from "../data/gameData";
 import { calculateProductionPlan } from "../logic/calculateProductionPlan";
+import Icon from "../components/Icon";
 import PlanResults from "../components/PlanResults";
 import {
   decodeState,
   encodeState,
   formatItemRate,
   formatNumber,
-  readStorage,
-  writeStorage,
+  readSaved,
+  writeSaved,
 } from "../utils/format";
 
 const STORAGE_KEY = "sp-calculator";
@@ -36,10 +37,15 @@ const DEFAULT_STATE = {
   mode: "rates",
   resources: [],
   freeWater: true,
+  auto: false,
+  unlocked: [],
 };
 
 const CLOCK_OPTIONS = [1, 1.5, 2, 2.5];
 const rawItems = Object.values(items).filter((entry) => entry.raw);
+const allAlternates = Object.values(recipes)
+  .filter((recipe) => recipe.alt)
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 // Keeps only { key: value } pairs that pass `valid` (URL data is untrusted).
 function cleanMap(value, valid) {
@@ -69,6 +75,10 @@ function normalizeState(raw) {
           .map((entry) => ({ itemId: entry.itemId, rate: String(entry.rate ?? "") }))
       : [],
     freeWater: raw.freeWater !== false,
+    auto: raw.auto === true,
+    unlocked: Array.isArray(raw.unlocked)
+      ? [...new Set(raw.unlocked.filter((id) => recipes[id]?.alt))]
+      : [],
   };
 }
 
@@ -85,20 +95,47 @@ function recipeLabel(option, itemId) {
   return option.alt ? `Alt: ${option.name}` : option.name;
 }
 
+// One item's recipe picker. `detailed` also shows what the recipe takes and makes.
+function RecipeChoice({ choice, onPick, detailed = false }) {
+  const { itemId, recipeId, options } = choice;
+  const current = recipes[recipeId];
+  return (
+    <label className={detailed ? "recipe-choice changed" : "recipe-choice"}>
+      <span className="named">
+        <Icon id={itemId} size={20} />
+        {items[itemId].name}
+      </span>
+      <select
+        value={recipeId}
+        title={current ? describeRecipe(current) : undefined}
+        onChange={(event) => onPick(itemId, event.target.value)}
+      >
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {recipeLabel(option, itemId)}
+          </option>
+        ))}
+      </select>
+      {detailed && current && <span className="muted">{describeRecipe(current)}</span>}
+    </label>
+  );
+}
+
 export default function CalculatorPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [copied, setCopied] = useState(false);
 
-  // The plan lives in the URL (?plan=...) so it can be shared; the last plan
-  // is also kept in localStorage so returning to the page restores it.
+  // The plan lives in the URL (?plan=...) so it can be shared; it's also kept
+  // in memory so coming back from the layout planner restores it. A page
+  // refresh clears both (see main.jsx).
   const urlPlan = searchParams.get("plan");
   const state = useMemo(
-    () => normalizeState(urlPlan ? decodeState(urlPlan) : readStorage(STORAGE_KEY)),
+    () => normalizeState(urlPlan ? decodeState(urlPlan) : readSaved(STORAGE_KEY)),
     [urlPlan]
   );
 
-  useEffect(() => writeStorage(STORAGE_KEY, state), [state]);
+  useEffect(() => writeSaved(STORAGE_KEY, state), [state]);
 
   // Updates build on the latest state, even when several happen before the
   // URL change re-renders the page (otherwise later edits overwrite earlier ones).
@@ -134,6 +171,8 @@ export default function CalculatorPage() {
           state.resources.map((entry) => [entry.itemId, Number(entry.rate) || 0])
         ),
         freeWater: state.freeWater,
+        autoRecipes: state.auto,
+        unlocked: Object.fromEntries(state.unlocked.map((id) => [id, true])),
       }),
     [state]
   );
@@ -173,6 +212,25 @@ export default function CalculatorPage() {
     }))
     .filter(({ options }) => options.length > 1);
   const altCount = Object.keys(state.recipes).length;
+  const [showRecipes, setShowRecipes] = useState(false);
+  const changedChoices = recipeChoices.filter((choice) => state.recipes[choice.itemId]);
+  const defaultChoices = recipeChoices.filter((choice) => !state.recipes[choice.itemId]);
+  const pickRecipe = (itemId, recipeId) =>
+    setState((s) => {
+      const next = { ...s.recipes };
+      if (recipes[recipeId] === defaultRecipeFor(itemId)) delete next[itemId];
+      else next[itemId] = recipeId;
+      return { ...s, recipes: next };
+    });
+
+  // Auto-pick: which alternates to list, and which the plan ended up using.
+  const [showAllAlts, setShowAllAlts] = useState(false);
+  const unlockedSet = new Set(state.unlocked);
+  const chainSet = new Set(chain.map((entry) => entry.itemId));
+  const shownAlts = showAllAlts
+    ? allAlternates
+    : allAlternates.filter((recipe) => recipe.outputs.some((output) => chainSet.has(output.itemId)));
+  const usedRecipeIds = new Set(hasResults ? plan.nodes.map((node) => node.recipeId) : []);
 
   const toggleSloop = (recipeId) =>
     setState((s) => {
@@ -207,13 +265,12 @@ export default function CalculatorPage() {
   return (
     <main className="page">
       <section className="hero compact">
-        <p className="eyebrow">Satisfactory Planner</p>
         <h1>Production Calculator</h1>
       </section>
 
       <div className="calc-layout">
         <aside className="calc-sidebar">
-          <section className="panel">
+          <section className="panel panel-products">
             <div className="mode-switch" role="radiogroup" aria-label="Planning mode">
               <button
                 role="radio"
@@ -239,6 +296,7 @@ export default function CalculatorPage() {
                 const invalid = target.rate === "" || !(rate > 0);
                 return (
                   <div className="target-row" key={index}>
+                    <Icon id={target.itemId} size={26} />
                     <select
                       aria-label="Product"
                       value={target.itemId}
@@ -289,13 +347,14 @@ export default function CalculatorPage() {
           </section>
 
           {maxMode && (
-            <section className="panel">
+            <section className="panel panel-resources">
               <h2>Available resources</h2>
               <div className="target-list">
                 {state.resources.map((entry, index) => {
                   const invalid = entry.rate === "" || !(Number(entry.rate) >= 0);
                   return (
                     <div className="target-row" key={index}>
+                      <Icon id={entry.itemId} size={26} />
                       <select
                         aria-label="Resource"
                         value={entry.itemId}
@@ -356,7 +415,7 @@ export default function CalculatorPage() {
             </section>
           )}
 
-          <section className="panel settings">
+          <section className="panel settings panel-settings">
             <h2>Settings</h2>
             <label>
               Miner (ores)
@@ -427,10 +486,10 @@ export default function CalculatorPage() {
             </div>
           </section>
 
-          <section className="panel">
+          <section className="panel panel-recipes">
             <div className="panel-header">
               <h2>Recipes</h2>
-              {altCount > 0 && (
+              {!state.auto && altCount > 0 && (
                 <button
                   className="link-button"
                   onClick={() => setState((s) => ({ ...s, recipes: {} }))}
@@ -439,32 +498,112 @@ export default function CalculatorPage() {
                 </button>
               )}
             </div>
-            {recipeChoices.length === 0 && (
-              <p className="muted">No alternate recipes available for this chain.</p>
-            )}
-            {recipeChoices.map(({ itemId, recipeId, options }) => (
-              <label key={itemId} className="recipe-choice">
-                {items[itemId].name}
-                <select
-                  value={recipeId}
-                  onChange={(event) =>
-                    setState((s) => {
-                      const next = { ...s.recipes };
-                      if (recipes[event.target.value] === defaultRecipeFor(itemId)) delete next[itemId];
-                      else next[itemId] = event.target.value;
-                      return { ...s, recipes: next };
-                    })
-                  }
+            <label className="check-row auto-toggle">
+              <input
+                type="checkbox"
+                checked={state.auto}
+                onChange={(event) => setState((s) => ({ ...s, auto: event.target.checked }))}
+              />
+              Pick the best recipes for me
+            </label>
+            {state.auto ? (
+              <>
+                <p className="muted">
+                  Tick the alternates you&apos;ve unlocked. The calculator picks the mix that{" "}
+                  {maxMode ? "makes the most" : "uses the fewest resources"}.
+                </p>
+                <div className="panel-header unlock-header">
+                  <h3>
+                    Unlocked alternates{" "}
+                    <span className="muted">
+                      ({state.unlocked.length}/{allAlternates.length})
+                    </span>
+                  </h3>
+                  <span>
+                    {/* All/None cover every alternate, not just the listed
+                        ones: unlocking one can pull new items into the chain. */}
+                    <button
+                      className="link-button"
+                      title={`Unlock all ${allAlternates.length} alternates`}
+                      onClick={() => setState((s) => ({ ...s, unlocked: allAlternates.map((r) => r.id) }))}
+                    >
+                      All
+                    </button>
+                    {" · "}
+                    <button
+                      className="link-button"
+                      title="Lock every alternate"
+                      onClick={() => setState((s) => ({ ...s, unlocked: [] }))}
+                    >
+                      None
+                    </button>
+                  </span>
+                </div>
+                <label className="check-row small">
+                  <input
+                    type="checkbox"
+                    checked={showAllAlts}
+                    onChange={(event) => setShowAllAlts(event.target.checked)}
+                  />
+                  Show all {allAlternates.length}, not just ones for this plan
+                </label>
+                <div className="unlock-list">
+                  {shownAlts.length === 0 && (
+                    <p className="muted">No alternates for the items in this plan.</p>
+                  )}
+                  {shownAlts.map((recipe) => {
+                    const used = usedRecipeIds.has(recipe.id);
+                    return (
+                      <label key={recipe.id} className="unlock-item" title={describeRecipe(recipe)}>
+                        <input
+                          type="checkbox"
+                          checked={unlockedSet.has(recipe.id)}
+                          onChange={() =>
+                            setState((s) => ({
+                              ...s,
+                              unlocked: s.unlocked.includes(recipe.id)
+                                ? s.unlocked.filter((id) => id !== recipe.id)
+                                : [...s.unlocked, recipe.id],
+                            }))
+                          }
+                        />
+                        <Icon id={recipe.outputs[0].itemId} size={20} />
+                        <span>
+                          {recipe.name}
+                          <span className="muted"> → {items[recipe.outputs[0].itemId].name}</span>
+                        </span>
+                        {used && <span className="alt-badge">USED</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            ) : recipeChoices.length === 0 ? (
+              <p className="muted">No other recipes for the items in this plan.</p>
+            ) : (
+              <>
+                {/* Items with a changed recipe stay visible; the rest (all on
+                    their default) fold away to keep the sidebar short. */}
+                {changedChoices.map((choice) => (
+                  <RecipeChoice key={choice.itemId} choice={choice} onPick={pickRecipe} detailed />
+                ))}
+                <button
+                  className="recipe-more"
+                  aria-expanded={showRecipes}
+                  onClick={() => setShowRecipes((open) => !open)}
                 >
-                  {options.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {recipeLabel(option, itemId)}
-                    </option>
+                  <span>
+                    {changedChoices.length ? "Other items" : "Change a recipe"}{" "}
+                    <span className="muted">({defaultChoices.length} using default)</span>
+                  </span>
+                  <span aria-hidden="true">{showRecipes ? "▴" : "▾"}</span>
+                </button>
+                {showRecipes &&
+                  defaultChoices.map((choice) => (
+                    <RecipeChoice key={choice.itemId} choice={choice} onPick={pickRecipe} />
                   ))}
-                </select>
-                <span className="muted">{describeRecipe(recipes[recipeId])}</span>
-              </label>
-            ))}
+              </>
+            )}
           </section>
         </aside>
 

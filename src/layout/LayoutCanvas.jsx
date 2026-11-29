@@ -1,10 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { beltTiers, categories, FOUNDATION, layoutBuildings } from "./layoutData";
+import { beltTiers, categories, FOUNDATION, layoutBuildings, pipeTiers } from "./layoutData";
 import {
   bounds,
   floorOf,
+  followBuildings,
   footprint,
   intersects,
+  isLine,
   LABEL_SIZE,
   newId,
   pointKey,
@@ -13,6 +15,41 @@ import {
   translate,
   unionBounds,
 } from "./geometry";
+import { iconUrl } from "../utils/icons";
+
+// Inlines <image> icons as data URLs; an SVG drawn to a canvas can't load
+// external files.
+async function inlineImages(svg) {
+  const cache = new Map();
+  const toDataUrl = async (href) => {
+    if (!cache.has(href)) {
+      cache.set(
+        href,
+        fetch(href)
+          .then((res) => (res.ok ? res.blob() : null))
+          .then(
+            (blob) =>
+              blob &&
+              new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+              })
+          )
+          .catch(() => null)
+      );
+    }
+    return cache.get(href);
+  };
+  await Promise.all(
+    [...svg.querySelectorAll("image")].map(async (image) => {
+      const data = await toDataUrl(image.getAttribute("href"));
+      if (data) image.setAttribute("href", data);
+      else image.remove();
+    })
+  );
+}
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 80;
@@ -34,7 +71,11 @@ function truncate(text, width, fontSize) {
   const maxChars = Math.floor((width * 0.9) / (fontSize * CHAR_WIDTH));
   return text.length <= maxChars ? text : `${text.slice(0, Math.max(1, maxChars - 1))}…`;
 }
-const tierInfo = (tier) => beltTiers.find((entry) => entry.tier === tier) ?? beltTiers[0];
+const tierInfo = (kind, tier) => {
+  const tiers = kind === "pipe" ? pipeTiers : beltTiers;
+  return tiers.find((entry) => entry.tier === tier) ?? tiers[0];
+};
+const LINE_TOOLS = new Set(["belt", "pipe"]);
 
 // Adds an L-shaped corner so belts stay axis-aligned. `verticalFirst` picks
 // which way the corner bends (so belts leave/enter ports straight).
@@ -78,6 +119,13 @@ function BuildingShape({ item, ghost = false, inert = false, connected }) {
   const showText = Math.min(bw, bh) >= 3;
   const ports = portsOf(item);
 
+  // Stack (top to bottom): icon, name, label — centred in the footprint.
+  const iconSize = !isFoundation && Math.min(bw, bh) >= 4 ? clamp(Math.min(bw, bh) * 0.4, 1.5, 6) : 0;
+  const labelLine = item.label ? labelSize * 1.3 : 0;
+  const block = (iconSize ? iconSize + 0.4 : 0) + fontSize + labelLine;
+  const top = cy - block / 2;
+  const nameY = top + (iconSize ? iconSize + 0.4 : 0) + fontSize / 2;
+
   return (
     <g data-id={ghost || inert ? undefined : item.id} className={ghost ? "lp-ghost" : inert ? undefined : "lp-item"}>
       <g transform={`translate(${cx} ${cy}) rotate(${item.rot})`}>
@@ -96,10 +144,20 @@ function BuildingShape({ item, ghost = false, inert = false, connected }) {
       {ports.map((port, index) => (
         <Port key={index} port={port} connected={connected?.has(pointKey([port.x, port.y]))} />
       ))}
+      {showText && iconSize > 0 && (
+        <image
+          className="lp-icon"
+          href={iconUrl(item.type)}
+          x={cx - iconSize / 2}
+          y={top}
+          width={iconSize}
+          height={iconSize}
+        />
+      )}
       {showText && !isFoundation && (
         <text
           x={cx}
-          y={item.label ? cy - fontSize * 0.6 : cy}
+          y={nameY}
           fontSize={fontSize}
           className="lp-text"
           textAnchor="middle"
@@ -111,7 +169,7 @@ function BuildingShape({ item, ghost = false, inert = false, connected }) {
       {showText && item.label && (
         <text
           x={cx}
-          y={cy + fontSize * 0.7}
+          y={nameY + fontSize / 2 + labelLine / 2}
           fontSize={labelSize}
           className="lp-text muted-text"
           textAnchor="middle"
@@ -125,9 +183,11 @@ function BuildingShape({ item, ghost = false, inert = false, connected }) {
   );
 }
 
-function Belt({ points, tier, id, draft = false, inert = false }) {
-  const { color } = tierInfo(tier);
+// A conveyor belt (solid) or pipe (hollow tube look).
+function Line({ points, kind = "belt", tier, id, draft = false, inert = false }) {
+  const { color } = tierInfo(kind, tier);
   const d = points.map((p) => p.join(",")).join(" ");
+  const pipe = kind === "pipe";
   return (
     <g data-id={inert ? undefined : id} className={draft ? "lp-ghost" : inert ? undefined : "lp-item"}>
       {!inert && <polyline points={d} fill="none" stroke="transparent" strokeWidth={BELT_WIDTH * 2.5} />}
@@ -135,11 +195,14 @@ function Belt({ points, tier, id, draft = false, inert = false }) {
         points={d}
         fill="none"
         stroke={color}
-        strokeWidth={BELT_WIDTH}
+        strokeWidth={pipe ? BELT_WIDTH * 0.9 : BELT_WIDTH}
         strokeLinejoin="round"
-        markerEnd={`url(#lp-arrow-${tier})`}
+        markerEnd={`url(#lp-arrow-${kind}-${tier})`}
         strokeDasharray={draft ? "1 0.6" : undefined}
       />
+      {pipe && (
+        <polyline points={d} fill="none" stroke={CANVAS_BG} strokeWidth={BELT_WIDTH * 0.35} strokeLinejoin="round" />
+      )}
     </g>
   );
 }
@@ -148,15 +211,15 @@ function Belt({ points, tier, id, draft = false, inert = false }) {
 const ItemsLayer = memo(function ItemsLayer({ items, selectedIds, inert = false }) {
   const foundations = items.filter((it) => it.kind === "building" && it.type === "foundation");
   const others = items.filter((it) => it.kind === "building" && it.type !== "foundation");
-  const belts = items.filter((it) => it.kind === "belt");
+  const lines = items.filter(isLine);
   const labels = items.filter((it) => it.kind === "label");
   const selected = inert ? [] : items.filter((it) => selectedIds.has(it.id));
 
-  // A port counts as connected when a belt starts or ends exactly on it.
+  // A port counts as connected when a belt or pipe starts or ends on it.
   const connected = new Set();
-  belts.forEach((belt) => {
-    connected.add(pointKey(belt.points[0]));
-    connected.add(pointKey(belt.points.at(-1)));
+  lines.forEach((line) => {
+    connected.add(pointKey(line.points[0]));
+    connected.add(pointKey(line.points.at(-1)));
   });
 
   return (
@@ -167,8 +230,8 @@ const ItemsLayer = memo(function ItemsLayer({ items, selectedIds, inert = false 
       {others.map((item) => (
         <BuildingShape key={item.id} item={item} inert={inert} connected={connected} />
       ))}
-      {belts.map((item) => (
-        <Belt key={item.id} id={item.id} points={item.points} tier={item.tier} inert={inert} />
+      {lines.map((item) => (
+        <Line key={item.id} id={item.id} kind={item.kind} points={item.points} tier={item.tier} inert={inert} />
       ))}
       {labels.map((item) => (
         <text
@@ -219,6 +282,7 @@ export default function LayoutCanvas({
   ghostRot,
   snap,
   beltTier,
+  pipeTier,
   beltDraft,
   setBeltDraft,
   finishBelt,
@@ -320,17 +384,18 @@ export default function LayoutCanvas({
   // contents, drop editing overlays, and draw it onto a canvas.
   useEffect(() => {
     if (!exportRef) return undefined;
-    exportRef.current = () =>
-      new Promise((resolve) => {
-        const box = unionBounds(floorItems);
-        if (!box) return resolve(null);
+    exportRef.current = async () => {
+      const box = unionBounds(floorItems);
+      if (!box) return null;
+      const clone = svgRef.current.cloneNode(true);
+      await inlineImages(clone);
+      return new Promise((resolve) => {
         const pad = 4;
         const frame = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
         const pxPerMeter = clamp(Math.floor(6000 / Math.max(frame.w, frame.h)), 4, 16);
         const width = Math.round(frame.w * pxPerMeter);
         const height = Math.round(frame.h * pxPerMeter);
 
-        const clone = svgRef.current.cloneNode(true);
         clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
         clone.setAttribute("viewBox", `${frame.x} ${frame.y} ${frame.w} ${frame.h}`);
         clone.setAttribute("width", width);
@@ -365,7 +430,17 @@ export default function LayoutCanvas({
         };
         image.src = url;
       });
+    };
   });
+
+  // Zoom around the middle of the canvas.
+  const zoomBy = (factor) =>
+    setView((v) => {
+      const scale = clamp(v.scale * factor, MIN_SCALE, MAX_SCALE);
+      const cx = v.x + size.w / v.scale / 2;
+      const cy = v.y + size.h / v.scale / 2;
+      return { scale, x: cx - size.w / scale / 2, y: cy - size.h / scale / 2 };
+    });
 
   const toWorld = (e) => {
     const rect = svgRef.current.getBoundingClientRect();
@@ -382,8 +457,8 @@ export default function LayoutCanvas({
     floorItems.forEach((it) => {
       if (it.kind !== "building") return;
       portsOf(it).forEach((port) => {
-        // Belts connect to belt ports only (pipe ports are drawn as diamonds).
-        if (port.kind !== "belt") return;
+        // Belts connect to belt ports, pipes to pipe ports (drawn as diamonds).
+        if (port.kind !== tool) return;
         const distance = Math.hypot(port.x - world[0], port.y - world[1]);
         if (distance < bestDistance) {
           best = port;
@@ -451,7 +526,7 @@ export default function LayoutCanvas({
       return;
     }
 
-    if (tool === "belt") {
+    if (LINE_TOOLS.has(tool)) {
       const { point, port } = beltPoint(world);
       const fromPort = beltDraft?.length ? lastPortRef.current : null;
       setBeltDraft((draft) => withCorner(draft ?? [], point, bendVertical(fromPort, port)));
@@ -514,7 +589,9 @@ export default function LayoutCanvas({
       drag.dx = dx;
       drag.dy = dy;
       drag.moved = dx !== 0 || dy !== 0;
-      history.preview(drag.snapshot.map((it) => (drag.ids.has(it.id) ? translate(it, dx, dy) : it)));
+      const moved = drag.snapshot.map((it) => (drag.ids.has(it.id) ? translate(it, dx, dy) : it));
+      // Belts/pipes attached to moved buildings stretch to follow them.
+      history.preview(followBuildings(drag.snapshot, moved));
     } else if (drag.mode === "marquee") {
       const [x1, y1] = drag.start;
       const [x2, y2] = world;
@@ -547,7 +624,9 @@ export default function LayoutCanvas({
   };
 
   const ghost = ghostFor(cursor);
-  const hover = tool === "belt" && cursor ? beltPoint(cursor) : null;
+  const hover = LINE_TOOLS.has(tool) && cursor ? beltPoint(cursor) : null;
+  const draftKind = tool === "pipe" ? "pipe" : "belt";
+  const draftTier = tool === "pipe" ? pipeTier : beltTier;
   const draftPreview =
     hover && beltDraft?.length
       ? withCorner(beltDraft, hover.point, bendVertical(lastPortRef.current, hover.port))
@@ -557,14 +636,14 @@ export default function LayoutCanvas({
   const cursorClass = tool === "pan" ? "pan" : tool === "select" ? "select" : "crosshair";
 
   return (
-    <div ref={containerRef} className={`lp-canvas cursor-${cursorClass}${tool === "belt" ? " belt-mode" : ""}`}>
+    <div ref={containerRef} className={`lp-canvas cursor-${cursorClass}`}>
       <svg
         ref={svgRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => setCursor(null)}
-        onDoubleClick={() => tool === "belt" && finishBelt()}
+        onDoubleClick={() => LINE_TOOLS.has(tool) && finishBelt()}
         onContextMenu={(e) => e.preventDefault()}
       >
         <defs>
@@ -581,10 +660,13 @@ export default function LayoutCanvas({
               className="lp-grid-line"
             />
           </pattern>
-          {beltTiers.map((t) => (
+          {[
+            ...beltTiers.map((t) => ({ ...t, kind: "belt" })),
+            ...pipeTiers.map((t) => ({ ...t, kind: "pipe" })),
+          ].map((t) => (
             <marker
-              key={t.tier}
-              id={`lp-arrow-${t.tier}`}
+              key={`${t.kind}-${t.tier}`}
+              id={`lp-arrow-${t.kind}-${t.tier}`}
               viewBox="0 0 10 10"
               refX="9"
               refY="5"
@@ -608,8 +690,10 @@ export default function LayoutCanvas({
             height={(size.h + GRID_MARGIN_PX * 2) / view.scale}
             fill="url(#lp-grid-major)"
           />
-          {/* Origin marker */}
-          <circle className="lp-origin" cx={0} cy={0} r={0.5} fill="#f59e0b" opacity={0.6} />
+          {/* Origin marker, only on an empty floor (it would sit on top of content otherwise) */}
+          {floorItems.length === 0 && (
+            <circle className="lp-origin" cx={0} cy={0} r={0.5} fill="#f59e0b" opacity={0.6} />
+          )}
 
           {belowItems.length > 0 && (
             <g className="lp-below">
@@ -620,7 +704,7 @@ export default function LayoutCanvas({
           <ItemsLayer items={floorItems} selectedIds={selectedIds} />
 
           {ghost && <BuildingShape item={ghost} ghost />}
-          {draftPreview?.length > 1 && <Belt points={draftPreview} tier={beltTier} draft />}
+          {draftPreview?.length > 1 && <Line points={draftPreview} kind={draftKind} tier={draftTier} draft />}
           {hover?.port && (
             <circle className="lp-port-hover" cx={hover.port.x} cy={hover.port.y} r={PORT_RADIUS * 2} />
           )}
@@ -630,6 +714,14 @@ export default function LayoutCanvas({
         </g>
       </svg>
 
+      {floorItems.length === 0 && !placeTypeOf(tool) && !beltDraft && (
+        <div className="lp-empty">
+          <strong>{floor > 0 ? `Floor ${floor + 1} is empty` : "Start your layout"}</strong>
+          Pick a building from the list, then click here to place it. Or use{" "}
+          <em>Send to Layout Planner</em> in the Calculator to drop in a whole plan.
+        </div>
+      )}
+
       <div className="lp-hud">
         {floor > 0 && <span>Floor {floor + 1} · floor {floor} shown faded</span>}
         {cursor && (
@@ -637,7 +729,16 @@ export default function LayoutCanvas({
             {Math.round(cursor[0])}, {Math.round(cursor[1])} m
           </span>
         )}
-        <span>{Math.round((view.scale / 10) * 100)}%</span>
+        {/* Buttons too, since touchscreens have no scroll wheel. */}
+        <span className="lp-zoom">
+          <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out" title="Zoom out">
+            −
+          </button>
+          {Math.round((view.scale / 10) * 100)}%
+          <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in" title="Zoom in">
+            +
+          </button>
+        </span>
       </div>
     </div>
   );
