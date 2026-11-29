@@ -1,0 +1,168 @@
+import { layoutBuildings } from "./layoutData";
+
+// Layout items (all coordinates in meters; `floor` defaults to 0):
+//   { id, kind: "building", type, x, y, rot, label, floor }  x/y = top-left of footprint
+//   { id, kind: "belt", points: [[x, y], ...], tier, floor }
+//   { id, kind: "label", x, y, text, floor }
+
+export const newId = () => Math.random().toString(36).slice(2, 10);
+
+export const snapTo = (value, step) => Math.round(value / step) * step;
+
+export function footprint(type, rot = 0) {
+  const [w, l] = layoutBuildings[type]?.size ?? [4, 4];
+  return rot % 180 === 0 ? [w, l] : [l, w];
+}
+
+export const LABEL_SIZE = 2; // font size in meters
+
+export function bounds(item) {
+  if (item.kind === "building") {
+    const [w, h] = footprint(item.type, item.rot);
+    return { x: item.x, y: item.y, w, h };
+  }
+  if (item.kind === "belt") {
+    const xs = item.points.map((p) => p[0]);
+    const ys = item.points.map((p) => p[1]);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  // Labels: rough text box, anchored at the left baseline.
+  const w = Math.max(2, (item.text?.length ?? 1) * LABEL_SIZE * 0.55);
+  return { x: item.x, y: item.y - LABEL_SIZE, w, h: LABEL_SIZE * 1.25 };
+}
+
+export function unionBounds(list) {
+  if (!list.length) return null;
+  const boxes = list.map(bounds);
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+export function intersects(a, b) {
+  return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
+}
+
+export function translate(item, dx, dy) {
+  if (item.kind === "belt") {
+    return { ...item, points: item.points.map(([x, y]) => [x + dx, y + dy]) };
+  }
+  return { ...item, x: item.x + dx, y: item.y + dy };
+}
+
+// Rotates items 90° clockwise around the exact center of their combined
+// bounds, like the game does. Not re-snapped to the grid: snapping odd-sized
+// footprints would make the group drift a little with every rotation.
+export function rotateGroup(list) {
+  const box = unionBounds(list);
+  if (!box) return list;
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const half = (v) => snapTo(v, 0.5);
+  const turn = ([x, y]) => [half(cx - (y - cy)), half(cy + (x - cx))];
+
+  return list.map((item) => {
+    if (item.kind === "belt") {
+      return { ...item, points: item.points.map(turn) };
+    }
+    if (item.kind === "label") {
+      const [x, y] = turn([item.x, item.y]);
+      return { ...item, x, y };
+    }
+    const b = bounds(item);
+    const [nx, ny] = turn([b.x + b.w / 2, b.y + b.h / 2]);
+    const rot = (item.rot + 90) % 360;
+    const [w, h] = footprint(item.type, rot);
+    return { ...item, rot, x: half(nx - w / 2), y: half(ny - h / 2) };
+  });
+}
+
+// Floor an item is on (items saved before floors existed are on floor 0).
+export const floorOf = (item) => item.floor ?? 0;
+
+const SIDE_NORMALS = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+const clean = (v) => Math.round(v * 1000) / 1000;
+
+/**
+ * World positions of a building's connection points:
+ * [{ x, y, nx, ny, dir, kind }] where (nx, ny) points out of the building.
+ */
+export function portsOf(item) {
+  const def = layoutBuildings[item.type];
+  if (!def?.ports?.length) return [];
+  const [w, l] = def.size;
+  const [bw, bh] = footprint(item.type, item.rot);
+  const cx = item.x + bw / 2;
+  const cy = item.y + bh / 2;
+  const angle = (item.rot * Math.PI) / 180;
+  const cos = Math.round(Math.cos(angle));
+  const sin = Math.round(Math.sin(angle));
+  const turn = ([x, y]) => [x * cos - y * sin, x * sin + y * cos];
+
+  const perSide = {};
+  def.ports.forEach((p) => (perSide[p.side] = (perSide[p.side] ?? 0) + 1));
+  const seen = {};
+
+  return def.ports.map((p) => {
+    const index = (seen[p.side] = (seen[p.side] ?? -1) + 1);
+    const t = (index + 1) / (perSide[p.side] + 1);
+    const local = {
+      top: [-w / 2 + w * t, -l / 2],
+      bottom: [-w / 2 + w * t, l / 2],
+      left: [-w / 2, -l / 2 + l * t],
+      right: [w / 2, -l / 2 + l * t],
+    }[p.side];
+    const [x, y] = turn(local);
+    const [nx, ny] = turn(SIDE_NORMALS[p.side]);
+    return { x: clean(cx + x), y: clean(cy + y), nx, ny, dir: p.dir, kind: p.kind };
+  });
+}
+
+export const pointKey = ([x, y]) => `${clean(x)},${clean(y)}`;
+
+export function beltLength(points) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  }
+  return total;
+}
+
+/**
+ * Turns a calculator plan into rows of buildings: one labelled row per recipe,
+ * placed below any existing content. Inputs face up, outputs face down.
+ */
+export function arrangePlan(entries, existing) {
+  const GAP = 2;
+  const ROW_GAP = 8;
+  const existingBox = unionBounds(existing);
+  let y = existingBox ? Math.ceil(existingBox.y + existingBox.h + 16) : 0;
+  const x0 = existingBox ? Math.floor(existingBox.x) : 0;
+  const result = [];
+
+  // Deepest ingredients first so the layout reads top-to-bottom like the chain.
+  [...entries].reverse().forEach((entry) => {
+    if (!entry.count) return;
+    const [w, h] = footprint(entry.buildingId, 0);
+    result.push({ id: newId(), kind: "label", x: x0, y: y + LABEL_SIZE, text: `${entry.count}× ${entry.label}` });
+    y += LABEL_SIZE + 2;
+    for (let i = 0; i < entry.count; i++) {
+      result.push({
+        id: newId(),
+        kind: "building",
+        type: entry.buildingId,
+        x: x0 + i * (w + GAP),
+        y,
+        rot: 0,
+        label: entry.label.split(" @ ")[0],
+      });
+    }
+    y += h + ROW_GAP;
+  });
+
+  return result;
+}

@@ -1,94 +1,395 @@
-import { buildings, recipes } from "../data/sampleData";
+import {
+  beltTiers,
+  buildings,
+  defaultRecipeFor,
+  extractors,
+  isFluid,
+  items,
+  miners,
+  pipeTiers,
+  POWER_EXPONENT,
+  purities,
+  recipes,
+} from "../data/gameData";
+import { ceilCount } from "../utils/format";
+import { solveCoveringLP, solvePackingLP } from "./simplex";
 
-const RAW_ITEMS = new Set(["ironOre"]);
+const EPS = 1e-7;
 
-export function calculateProductionPlan(targetItemId, targetRate) {
-  const nodes = [];
-  const rawInputs = [];
+// Solver costs: raw resources dominate; water is plentiful so it is cheap;
+// machines cost a little so the solver never runs recipes it doesn't need.
+const RAW_COST = 1;
+const WATER_COST = 0.05;
+const MACHINE_COST = 1e-3;
 
-  function addRequirement(itemId, requiredRate, parentNodeId = null) {
-    if (RAW_ITEMS.has(itemId)) {
-      rawInputs.push({
-        itemId,
-        rate: requiredRate,
-        consumerNodeId: parentNodeId,
-      });
-      return;
+// Splits `exact` machines' worth of work into whole buildings that run at
+// most `maxClock` (1 = 100%), all sharing the same clock speed.
+// `powerMultiplier` covers Somersloop amplification.
+function allocateMachines(exact, maxClock, basePowerMw, powerMultiplier = 1) {
+  const built = exact > EPS ? Math.max(1, ceilCount(exact / maxClock)) : 0;
+  const clock = built ? exact / built : 0;
+  // Each power shard adds 50% clock speed above 100%.
+  const shardsPerMachine = clock > 1 ? ceilCount((clock - 1) / 0.5) : 0;
+  return {
+    machineCount: exact,
+    built,
+    clock,
+    shards: built * shardsPerMachine,
+    powerMw: basePowerMw * powerMultiplier * built * Math.pow(clock, POWER_EXPONENT),
+  };
+}
+
+function extractorFor(itemId, minerId, purityId) {
+  const purity = purities[purityId] ?? purities.normal;
+  const fluidExtractor = extractors[items[itemId]?.extractor];
+  if (fluidExtractor) {
+    const multiplier = fluidExtractor.usesPurity ? purity.multiplier : 1;
+    return { ...fluidExtractor, rate: fluidExtractor.rate * multiplier };
+  }
+  const miner = miners[minerId] ?? miners.mk1;
+  return { ...miner, rate: miner.rate * purity.multiplier };
+}
+
+// Belts/pipes needed to carry `rate` with the best tier available.
+export function transportFor(itemId, rate, beltTier = 6, pipeTier = 2) {
+  const fluid = isFluid(itemId);
+  const tiers = fluid ? pipeTiers : beltTiers;
+  const best = tiers.find((tier) => tier.tier === Number(fluid ? pipeTier : beltTier)) ?? tiers.at(-1);
+  const minimum = tiers.find((tier) => tier.rate + EPS >= rate);
+  return {
+    kind: fluid ? "pipe" : "belt",
+    lanes: Math.max(1, Math.ceil(rate / best.rate - EPS)),
+    limit: best.rate,
+    // Lowest single tier that could carry it (null if none can).
+    minimumTier: minimum ? minimum.name : null,
+  };
+}
+
+/**
+ * Builds a production plan.
+ *
+ * - targets: [{ itemId, rate }] — units/min of each requested product.
+ * - recipeChoices: { [itemId]: recipeId } — recipe overrides per item.
+ * - minerId / purityId — how raw resources are extracted.
+ * - maxClock — highest clock speed allowed (1 = 100%, 2.5 = 250%).
+ * - sloops: { [recipeId]: true } — recipes whose machines are fully
+ *   Somersloop-amplified (2× output, 4× power).
+ * - beltTier / pipeTier — best belt (1–6) and pipe (1–2) available.
+ * - mode: "rates" makes exactly the target rates. "max" treats target rates
+ *   as a ratio and makes as much as possible from `resourceLimits`
+ *   ({ [rawItemId]: perMinute }); water is unlimited when `freeWater`.
+ *
+ * The chosen recipes are balanced with a linear program, so byproducts
+ * (e.g. Heavy Oil Residue from Plastic) are used before more is made, and
+ * recycling loops work.
+ */
+export function calculateProductionPlan({
+  targets,
+  recipeChoices = {},
+  minerId = "mk1",
+  purityId = "normal",
+  maxClock = 1,
+  sloops = {},
+  beltTier = 6,
+  pipeTier = 2,
+  mode = "rates",
+  resourceLimits = {},
+  freeWater = true,
+}) {
+  const getRecipe = (itemId) => {
+    const chosen = recipes[recipeChoices[itemId]];
+    if (chosen?.outputs.some((output) => output.itemId === itemId)) return chosen;
+    return defaultRecipeFor(itemId);
+  };
+  const isRaw = (itemId) => Boolean(items[itemId]?.raw) || !getRecipe(itemId);
+
+  // Merge duplicate targets and drop invalid ones.
+  const targetRates = new Map();
+  targets.forEach(({ itemId, rate }) => {
+    const value = Number(rate);
+    if (!isRaw(itemId) && Number.isFinite(value) && value > 0) {
+      targetRates.set(itemId, (targetRates.get(itemId) || 0) + value);
     }
+  });
+  const targetIds = [...targetRates.keys()];
 
-    const recipe = recipes[itemId];
-
-    if (!recipe) {
-      console.warn(`No recipe found for item: ${itemId}`);
-      return;
-    }
-
-    const output = recipe.outputs.find((entry) => entry.itemId === itemId);
-
-    if (!output) {
-      console.warn(`Recipe ${recipe.id} does not output ${itemId}`);
-      return;
-    }
-
-    const machineCount = requiredRate / output.rate;
-    const building = buildings[recipe.buildingId];
-
-    const nodeId = `${recipe.id}-${nodes.length}`;
-
-    const node = {
-      id: nodeId,
-      parentNodeId,
-      viaItemId: itemId,
-      recipeId: recipe.id,
-      recipeName: recipe.name,
-      buildingId: recipe.buildingId,
-      buildingName: building.name,
-      machineCount,
-      requiredRate,
-      inputs: recipe.inputs.map((input) => ({
-        itemId: input.itemId,
-        rate: input.rate * machineCount,
-      })),
-      outputs: recipe.outputs.map((output) => ({
-        itemId: output.itemId,
-        rate: output.rate * machineCount,
-      })),
-      powerMw: building.powerMw * machineCount,
-    };
-
-    nodes.push(node);
-
-    recipe.inputs.forEach((input) => {
-      addRequirement(input.itemId, input.rate * machineCount, nodeId);
-    });
+  // Collect the recipes the chain can use: the chosen recipe for every
+  // item that has to be made, following inputs down to raw resources.
+  const chainItems = []; // items that need a recipe, in discovery order
+  const usedRecipes = new Map();
+  const seen = new Set();
+  const stack = [...targetIds].reverse();
+  while (stack.length) {
+    const itemId = stack.pop();
+    if (seen.has(itemId)) continue;
+    seen.add(itemId);
+    if (isRaw(itemId)) continue;
+    chainItems.push(itemId);
+    const recipe = getRecipe(itemId);
+    usedRecipes.set(recipe.id, recipe);
+    [...recipe.inputs].reverse().forEach((input) => stack.push(input.itemId));
   }
 
-  addRequirement(targetItemId, Number(targetRate));
+  const chainInfo = () => chainItems.map((itemId) => ({ itemId, recipeId: getRecipe(itemId).id }));
+  const amplified = (recipeId) => Boolean(sloops[recipeId]);
+  const outputMultiplier = (recipeId) => (amplified(recipeId) ? 2 : 1);
 
-  const combinedRawInputs = Object.values(
-    rawInputs.reduce((acc, input) => {
-      const key = `${input.itemId}-${input.consumerNodeId}`;
+  // LP variables: machines per recipe, then extraction per raw resource.
+  const recipeList = [...usedRecipes.values()];
+  const itemSet = new Set(targetIds);
+  recipeList.forEach((recipe) =>
+    [...recipe.inputs, ...recipe.outputs].forEach((entry) => itemSet.add(entry.itemId))
+  );
+  const itemList = [...itemSet];
+  const rawList = itemList.filter((itemId) => items[itemId]?.raw);
+  const variableCount = recipeList.length + rawList.length;
 
-      if (!acc[key]) {
-        acc[key] = {
-          itemId: input.itemId,
-          rate: 0,
-          consumerNodeId: input.consumerNodeId,
-        };
-      }
+  const rowOf = new Map(itemList.map((itemId, index) => [itemId, index]));
+  const A = itemList.map(() => new Array(variableCount).fill(0));
+  recipeList.forEach((recipe, column) => {
+    recipe.inputs.forEach((input) => (A[rowOf.get(input.itemId)][column] -= input.rate));
+    recipe.outputs.forEach(
+      (output) =>
+        (A[rowOf.get(output.itemId)][column] += output.rate * outputMultiplier(recipe.id))
+    );
+  });
+  rawList.forEach((itemId, index) => (A[rowOf.get(itemId)][recipeList.length + index] = 1));
 
-      acc[key].rate += input.rate;
-      return acc;
-    }, {})
+  const cost = [
+    ...recipeList.map(() => MACHINE_COST),
+    ...rawList.map((itemId) => (itemId === "water" ? WATER_COST : RAW_COST)),
+  ];
+  const demand = itemList.map((itemId) => targetRates.get(itemId) || 0);
+
+  const loopError =
+    "These recipes can't make the requested products: they only feed each other in a loop. Pick a different recipe for one of the items in the loop.";
+  const limitOf = (itemId) =>
+    itemId === "water" && freeWater ? Infinity : Math.max(0, Number(resourceLimits[itemId]) || 0);
+
+  let machinesFor;
+  let extractedFor;
+  let scale = null;
+
+  if (mode === "max" && targetIds.length) {
+    // Maximize `scale`, where each product is made at ratio × scale, without
+    // extracting more of any resource than is available.
+    // Columns: machines per recipe, extraction per available resource, scale.
+    const available = rawList.filter((itemId) => limitOf(itemId) > 0);
+    const missing = rawList.filter((itemId) => limitOf(itemId) <= 0);
+    const width = recipeList.length + available.length + 1;
+    const rows = [];
+    const limits = [];
+    itemList.forEach((itemId, row) => {
+      // ratio × scale − (net production of the item) ≤ 0
+      const line = new Array(width).fill(0);
+      recipeList.forEach((_, column) => (line[column] = -A[row][column]));
+      available.forEach((rawId, k) => {
+        if (rawId === itemId) line[recipeList.length + k] = -1;
+      });
+      line[width - 1] = targetRates.get(itemId) || 0;
+      rows.push(line);
+      limits.push(0);
+    });
+    available.forEach((rawId, k) => {
+      if (limitOf(rawId) === Infinity) return;
+      const line = new Array(width).fill(0);
+      line[recipeList.length + k] = 1;
+      rows.push(line);
+      limits.push(limitOf(rawId));
+    });
+    // Tiny penalties keep machines and extraction to what's needed.
+    const gain = [
+      ...recipeList.map(() => -1e-6),
+      ...available.map((itemId) => (itemId === "water" ? -1e-9 : -1e-7)),
+      1,
+    ];
+    const result = solvePackingLP(rows, gain, limits);
+    if (result.unbounded) {
+      return { error: "Add a limit for at least one resource this chain uses.", chainItems: chainInfo() };
+    }
+    scale = result.x[width - 1];
+    if (scale <= 1e-9) {
+      const names = missing.map((itemId) => items[itemId].name).join(", ");
+      return {
+        error: missing.length
+          ? `Nothing can be made: this chain also needs ${names}. Add ${missing.length === 1 ? "it" : "them"} under Available resources.`
+          : "Nothing can be made with these resources and recipes.",
+        chainItems: chainInfo(),
+      };
+    }
+    targetIds.forEach((itemId) => targetRates.set(itemId, targetRates.get(itemId) * scale));
+    machinesFor = new Map(recipeList.map((recipe, index) => [recipe.id, result.x[index]]));
+    extractedFor = new Map(available.map((itemId, k) => [itemId, result.x[recipeList.length + k]]));
+  } else {
+    const solution = targetIds.length ? solveCoveringLP(A, cost, demand) : { x: [] };
+    if (solution.infeasible) return { error: loopError, chainItems: chainInfo() };
+    machinesFor = new Map(recipeList.map((recipe, index) => [recipe.id, solution.x[index] ?? 0]));
+    extractedFor = new Map(rawList.map((itemId, index) => [itemId, solution.x[recipeList.length + index] ?? 0]));
+  }
+
+  // Production nodes, one per recipe that runs.
+  const nodes = recipeList
+    .filter((recipe) => machinesFor.get(recipe.id) > EPS)
+    .map((recipe) => {
+      const exact = machinesFor.get(recipe.id);
+      const building = buildings[recipe.buildingId];
+      const multiplier = outputMultiplier(recipe.id);
+      const outputs = recipe.outputs.map((output) => ({
+        itemId: output.itemId,
+        rate: output.rate * multiplier * exact,
+      }));
+      const machines = allocateMachines(exact, maxClock, building.powerMw, multiplier * multiplier);
+      return {
+        id: recipe.id,
+        itemId: outputs[0].itemId,
+        recipeId: recipe.id,
+        recipeName: recipe.name,
+        alt: recipe.alt,
+        buildingId: building.id,
+        buildingName: building.name,
+        rate: outputs[0].rate,
+        outputs,
+        inputs: recipe.inputs.map((input) => ({ itemId: input.itemId, rate: input.rate * exact })),
+        amplified: amplified(recipe.id),
+        sloopSlots: building.sloopSlots,
+        sloops: amplified(recipe.id) ? building.sloopSlots * machines.built : 0,
+        ...machines,
+      };
+    });
+
+  const rawInputs = rawList
+    .filter((itemId) => extractedFor.get(itemId) > EPS)
+    .map((itemId) => {
+      const rate = extractedFor.get(itemId);
+      const extractor = extractorFor(itemId, minerId, purityId);
+      return {
+        id: itemId,
+        itemId,
+        rate,
+        extractorId: extractor.id,
+        extractorName: extractor.name,
+        // Available amount in max mode (null = unlimited / not limited).
+        limit: mode === "max" && limitOf(itemId) !== Infinity ? limitOf(itemId) : null,
+        ...allocateMachines(rate / extractor.rate, maxClock, extractor.powerMw),
+      };
+    });
+
+  // Item balance: who makes each item and who uses it.
+  const balance = new Map();
+  const entryFor = (itemId) => {
+    if (!balance.has(itemId)) balance.set(itemId, { itemId, producers: [], consumers: [] });
+    return balance.get(itemId);
+  };
+  rawInputs.forEach((raw) => entryFor(raw.itemId).producers.push({ id: raw.id, rate: raw.rate }));
+  nodes.forEach((node) => {
+    node.outputs.forEach((output) => entryFor(output.itemId).producers.push({ id: node.id, rate: output.rate }));
+    node.inputs.forEach((input) => entryFor(input.itemId).consumers.push({ id: node.id, rate: input.rate }));
+  });
+  targetIds.forEach((itemId) =>
+    entryFor(itemId).consumers.push({ id: `output:${itemId}`, rate: targetRates.get(itemId) })
   );
 
-  const totalPowerMw = nodes.reduce((sum, node) => sum + node.powerMw, 0);
+  // Split every item's production across its consumers proportionally;
+  // anything left over goes to an "excess" sink.
+  const flows = [];
+  const excess = [];
+  balance.forEach((entry) => {
+    const produced = entry.producers.reduce((total, p) => total + p.rate, 0);
+    const used = entry.consumers.reduce((total, c) => total + c.rate, 0);
+    const extra = produced - used;
+    if (extra > 1e-4) {
+      excess.push({ itemId: entry.itemId, rate: extra });
+      entry.consumers.push({ id: `excess:${entry.itemId}`, rate: extra });
+    }
+    entry.produced = produced;
+    entry.used = used;
+    if (produced <= EPS) return;
+    entry.producers.forEach((producer) =>
+      entry.consumers.forEach((consumer) => {
+        const rate = (producer.rate * consumer.rate) / produced;
+        if (rate > 1e-6) {
+          flows.push({
+            from: producer.id,
+            to: consumer.id,
+            itemId: entry.itemId,
+            rate,
+            ...transportFor(entry.itemId, rate, beltTier, pipeTier),
+          });
+        }
+      })
+    );
+  });
+
+  // Graph depth: longest path to a final output (back edges of loops ignored).
+  const outgoing = new Map();
+  flows.forEach((flow) => {
+    if (!outgoing.has(flow.from)) outgoing.set(flow.from, []);
+    outgoing.get(flow.from).push(flow.to);
+  });
+  const depth = new Map();
+  const onStack = new Set();
+  const depthOf = (id) => {
+    if (id.startsWith("output:") || id.startsWith("excess:")) return -1;
+    if (depth.has(id)) return depth.get(id);
+    if (onStack.has(id)) return null;
+    onStack.add(id);
+    let value = 0;
+    (outgoing.get(id) ?? []).forEach((next) => {
+      const nextDepth = depthOf(next);
+      if (nextDepth !== null) value = Math.max(value, nextDepth + 1);
+    });
+    onStack.delete(id);
+    depth.set(id, value);
+    return value;
+  };
+  [...nodes, ...rawInputs].forEach((entry) => (entry.depth = depthOf(entry.id)));
+
+  // Maps, not objects: the "constructor" building id would collide with
+  // Object.prototype.constructor.
+  const buildingTotals = new Map();
+  const buildCost = new Map();
+  nodes.forEach((node) => {
+    if (!buildingTotals.has(node.buildingId)) {
+      buildingTotals.set(node.buildingId, { id: node.buildingId, name: node.buildingName, count: 0 });
+    }
+    buildingTotals.get(node.buildingId).count += node.built;
+    buildings[node.buildingId].buildCost.forEach(([itemId, amount]) => {
+      buildCost.set(itemId, (buildCost.get(itemId) || 0) + amount * node.built);
+    });
+  });
+
+  const recipeNames = new Map(nodes.map((node) => [node.id, node.recipeName]));
+  const consumerName = (id) =>
+    id.startsWith("output:") ? "Final output" : id.startsWith("excess:") ? "Excess" : recipeNames.get(id) ?? id;
+  const itemRows = [...balance.values()].map((entry) => ({
+    itemId: entry.itemId,
+    raw: Boolean(items[entry.itemId]?.raw),
+    produced: entry.produced,
+    uses: entry.consumers.map((consumer) => ({ name: consumerName(consumer.id), rate: consumer.rate })),
+    ...transportFor(entry.itemId, entry.produced, beltTier, pipeTier),
+  }));
+
+  const sum = (list, key) => list.reduce((total, entry) => total + entry[key], 0);
+  const factoryPowerMw = sum(nodes, "powerMw");
+  const extractionPowerMw = sum(rawInputs, "powerMw");
 
   return {
-    targetItemId,
-    targetRate: Number(targetRate),
+    targets: targetIds.map((itemId) => ({ itemId, rate: targetRates.get(itemId) })),
+    chainItems: chainInfo(),
+    mode: scale === null ? "rates" : "max",
+    scale,
     nodes,
-    rawInputs: combinedRawInputs,
-    totalPowerMw,
+    rawInputs,
+    flows,
+    excess,
+    itemRows,
+    buildingTotals: [...buildingTotals.values()],
+    buildCost: [...buildCost].map(([itemId, amount]) => ({ itemId, amount })),
+    factoryPowerMw,
+    extractionPowerMw,
+    totalPowerMw: factoryPowerMw + extractionPowerMw,
+    powerShards: sum(nodes, "shards") + sum(rawInputs, "shards"),
+    somersloops: sum(nodes, "sloops"),
+    overloadedFlows: flows.filter((flow) => flow.lanes > 1).length,
   };
 }
